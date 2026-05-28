@@ -1,4 +1,5 @@
 use harness_bar::models::CodexHookEventType;
+use harness_bar::notifications::{intervention_from_event, NotificationAction};
 use harness_bar::providers::codex::parse_codex_hook_event;
 
 #[test]
@@ -113,4 +114,27 @@ fn rejects_unrecognized_event_type() {
     assert!(err
         .to_string()
         .contains("unsupported Codex hook event type"));
+}
+
+#[test]
+fn permission_waiting_event_creates_intervention() {
+    let raw = serde_json::json!({
+        "event_id": "evt-permission",
+        "event_type": "permission.waiting",
+        "occurred_at": "2026-05-28T09:00:00Z",
+        "session_id": "session-1",
+        "task_id": "task-1",
+        "reason": "Terminal task is waiting for permission"
+    });
+    let event = parse_codex_hook_event(&raw).expect("event parses");
+
+    let intervention = intervention_from_event(&event).expect("intervention exists");
+
+    assert_eq!(intervention.event_id, "evt-permission");
+    assert_eq!(intervention.title, "Codex needs input");
+    assert_eq!(intervention.body, "Terminal task is waiting for permission");
+    assert_eq!(
+        intervention.actions,
+        vec![NotificationAction::OpenTerminal, NotificationAction::Dismiss]
+    );
 }

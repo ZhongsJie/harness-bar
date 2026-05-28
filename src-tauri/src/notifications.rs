@@ -1,0 +1,60 @@
+use crate::models::{CodexHookEvent, CodexHookEventType, InterventionStatus};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationAction {
+    OpenTerminal,
+    AllowOnce,
+    Dismiss,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InterventionNotification {
+    pub intervention_id: String,
+    pub event_id: String,
+    pub session_id: Option<String>,
+    pub title: String,
+    pub body: String,
+    pub status: InterventionStatus,
+    pub actions: Vec<NotificationAction>,
+    pub created_at: DateTime<Utc>,
+}
+
+pub fn intervention_from_event(event: &CodexHookEvent) -> Option<InterventionNotification> {
+    if !matches!(
+        event.event_type,
+        CodexHookEventType::PermissionWaiting | CodexHookEventType::InputWaiting
+    ) {
+        return None;
+    }
+
+    let reason = event
+        .payload
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("Terminal task is waiting for input")
+        .to_owned();
+
+    let mut actions = vec![NotificationAction::OpenTerminal, NotificationAction::Dismiss];
+    if event
+        .payload
+        .get("approval_token")
+        .and_then(serde_json::Value::as_str)
+        .is_some()
+    {
+        actions.insert(1, NotificationAction::AllowOnce);
+    }
+
+    Some(InterventionNotification {
+        intervention_id: format!("intervention-{}", event.event_id),
+        event_id: event.event_id.clone(),
+        session_id: event.session_id.clone(),
+        title: "Codex needs input".to_owned(),
+        body: reason,
+        status: InterventionStatus::Waiting,
+        actions,
+        created_at: event.occurred_at,
+    })
+}
