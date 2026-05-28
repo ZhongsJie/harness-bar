@@ -92,7 +92,7 @@ impl Storage {
     }
 
     pub async fn record_codex_event(&self, event: &CodexHookEvent) -> Result<()> {
-        sqlx::query(
+        let result = sqlx::query(
             r#"
             INSERT OR IGNORE INTO codex_events
             (event_id, provider_id, event_type, occurred_at, session_id, task_id, payload)
@@ -108,7 +108,9 @@ impl Storage {
         .execute(&self.pool)
         .await?;
 
-        self.apply_event_to_session(event).await?;
+        if result.rows_affected() > 0 {
+            self.apply_event_to_session(event).await?;
+        }
         Ok(())
     }
 
