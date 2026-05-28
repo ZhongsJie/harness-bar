@@ -1,0 +1,127 @@
+# Harness Bar Runbook
+
+Harness Bar is a Rust + Tauri 2 macOS menu bar utility for tracking AI provider usage. The current provider implementation is Codex-first: it stores Codex sessions and hook events, rolls up weekly usage, and maps waiting-for-human events to intervention notifications.
+
+## Prerequisites
+
+- Node.js 20 or newer.
+- Rust stable with Cargo.
+- The user's Cargo mirror configuration in `~/.cargo/config.toml`:
+
+```toml
+[source.crates-io]
+replace-with = 'mirror'
+
+[source.mirror]
+registry = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
+
+[registries.mirror]
+index = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
+```
+
+## Install
+
+```bash
+npm install
+```
+
+Cargo dependencies are resolved by the workspace when running tests or Tauri commands.
+
+## Development
+
+Run the web UI only:
+
+```bash
+npm run dev
+```
+
+Run the Tauri app:
+
+```bash
+npm run tauri dev
+```
+
+The app is configured as a macOS tray/menu-bar style utility with a fixed popover UI. If the Tauri dev command opens a macOS window during development, keep using it for integration checks until the tray shell is fully wired.
+
+## Verification
+
+Run frontend tests:
+
+```bash
+npm test
+```
+
+Run TypeScript checks:
+
+```bash
+npm run typecheck
+```
+
+Run the production web build:
+
+```bash
+npm run build
+```
+
+Run Rust tests:
+
+```bash
+cargo test --workspace
+```
+
+## Codex Usage Sources
+
+Usage is normalized through a priority ladder informed by CodexBar-style provider probing:
+
+1. Official account or app-server usage, when available.
+2. Codex `/status` output or status snapshots.
+3. Hook/session-derived usage from local Codex activity.
+4. Estimated usage when no higher-confidence source is available.
+
+The app records individual sessions and deduplicates hook events by event id. If Codex does not expose a reliable usage API, `/status` parsing and local session history remain the fallback path.
+
+## Codex Hook Payloads
+
+Example session start:
+
+```json
+{
+  "event": "session_started",
+  "event_id": "evt-session-1",
+  "session_id": "codex-session-1",
+  "provider": "codex",
+  "occurred_at": "2026-05-29T10:00:00Z",
+  "cwd": "/Users/zhongsjie/Documents/Repository/atomage.cn/harness-bar",
+  "model": "gpt-5.1-codex"
+}
+```
+
+Example task completion:
+
+```json
+{
+  "event": "task_completed",
+  "event_id": "evt-task-1",
+  "session_id": "codex-session-1",
+  "provider": "codex",
+  "occurred_at": "2026-05-29T10:08:00Z",
+  "task": "implement provider modal",
+  "duration_seconds": 480
+}
+```
+
+Example intervention:
+
+```json
+{
+  "event": "permission_waiting",
+  "event_id": "evt-permission-1",
+  "session_id": "codex-session-1",
+  "provider": "codex",
+  "occurred_at": "2026-05-29T10:12:00Z",
+  "reason": "command_requires_approval",
+  "command": "npm run tauri dev"
+}
+```
+
+Intervention events should show as user-action notifications and increment weekly intervention metrics.
