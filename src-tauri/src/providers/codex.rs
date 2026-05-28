@@ -39,14 +39,14 @@ pub fn parse_codex_hook_event(raw: &Value) -> Result<CodexHookEvent> {
         other => return Err(anyhow!("unsupported Codex hook event type: {other}")),
     };
 
-    let occurred_at = raw
+    let occurred_at_text = raw
         .get("occurred_at")
-        .and_then(Value::as_str)
-        .map(DateTime::parse_from_rfc3339)
-        .transpose()
-        .context("occurred_at must be RFC3339 when present")?
-        .map(|dt| dt.with_timezone(&Utc))
-        .unwrap_or_else(Utc::now);
+        .ok_or_else(|| anyhow!("Codex hook payload is missing occurred_at"))?
+        .as_str()
+        .ok_or_else(|| anyhow!("occurred_at must be a string"))?;
+    let occurred_at = DateTime::parse_from_rfc3339(occurred_at_text)
+        .context("occurred_at must be RFC3339")?
+        .with_timezone(&Utc);
 
     let session_id = string_field(raw, "session_id");
     let task_id = string_field(raw, "task_id");
@@ -92,6 +92,15 @@ fn derive_event_id(
     hasher.update(occurred_at.timestamp().to_string().as_bytes());
     hasher.update(session_id.unwrap_or_default().as_bytes());
     hasher.update(task_id.unwrap_or_default().as_bytes());
-    hasher.update(raw.to_string().as_bytes());
+    hasher.update(canonical_payload_for_dedup(raw).to_string().as_bytes());
     format!("codex-{:x}", hasher.finalize())
+}
+
+fn canonical_payload_for_dedup(raw: &Value) -> Value {
+    let mut payload = raw.clone();
+    if let Some(object) = payload.as_object_mut() {
+        object.remove("event_id");
+        object.remove("occurred_at");
+    }
+    payload
 }

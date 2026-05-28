@@ -54,6 +54,54 @@ fn derives_stable_event_id_when_missing() {
 }
 
 #[test]
+fn derives_same_event_id_for_fractional_timestamps_in_same_second() {
+    let first_raw = serde_json::json!({
+        "event_type": "task.completed",
+        "occurred_at": "2026-05-28T09:00:03.123Z",
+        "session_id": "session-1",
+        "task_id": "task-1"
+    });
+    let second_raw = serde_json::json!({
+        "event_type": "task.completed",
+        "occurred_at": "2026-05-28T09:00:03.987Z",
+        "session_id": "session-1",
+        "task_id": "task-1"
+    });
+
+    let first = parse_codex_hook_event(&first_raw).expect("first parses");
+    let second = parse_codex_hook_event(&second_raw).expect("second parses");
+
+    assert_eq!(first.event_id, second.event_id);
+}
+
+#[test]
+fn rejects_missing_occurred_at() {
+    let raw = serde_json::json!({
+        "event_type": "task.completed",
+        "session_id": "session-1",
+        "task_id": "task-1"
+    });
+
+    let err = parse_codex_hook_event(&raw).expect_err("missing timestamp is rejected");
+
+    assert!(err.to_string().contains("missing occurred_at"));
+}
+
+#[test]
+fn rejects_non_string_occurred_at() {
+    let raw = serde_json::json!({
+        "event_type": "task.completed",
+        "occurred_at": 123,
+        "session_id": "session-1",
+        "task_id": "task-1"
+    });
+
+    let err = parse_codex_hook_event(&raw).expect_err("non-string timestamp is rejected");
+
+    assert!(err.to_string().contains("occurred_at must be a string"));
+}
+
+#[test]
 fn rejects_unrecognized_event_type() {
     let raw = serde_json::json!({
         "event_type": "permission.maybe",
