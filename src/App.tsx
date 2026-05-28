@@ -8,6 +8,7 @@ import {
   FileText,
   Info,
   Plus,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -22,6 +23,33 @@ interface AppSummary {
   weeklyUsage: DailyUsage[];
   recentActivity: ActivityItem[];
 }
+
+const providerOptions = [
+  {
+    name: "Codex",
+    description: "AI coding agent by OpenAI",
+    status: "Configured",
+    configured: true,
+  },
+  {
+    name: "Claude",
+    description: "Anthropic's AI assistant",
+    status: "Coming soon",
+    configured: false,
+  },
+  {
+    name: "Gemini",
+    description: "Google's AI assistant",
+    status: "Coming soon",
+    configured: false,
+  },
+  {
+    name: "OpenRouter",
+    description: "Access multiple models via OpenRouter",
+    status: "Coming soon",
+    configured: false,
+  },
+];
 
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(1)}h`;
@@ -39,6 +67,7 @@ function statusLabel(status: ProviderSummary["status"]): string {
 }
 
 export function App() {
+  const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
   const [summary, setSummary] = useState<AppSummary>({
     provider: codexSummary,
     weeklyUsage: fallbackWeeklyUsage,
@@ -74,7 +103,11 @@ export function App() {
           <span>{provider.name}</span>
           <ChevronDown size={16} className="chevron" />
         </button>
-        <button className="iconButton" aria-label="Add provider">
+        <button
+          className="iconButton"
+          aria-label="Add provider"
+          onClick={() => setIsProviderModalOpen(true)}
+        >
           <Plus size={20} />
         </button>
       </section>
@@ -165,6 +198,51 @@ export function App() {
           <strong className="success">{provider.creditsLabel}</strong>
         </div>
       </section>
+
+      {isProviderModalOpen && (
+        <div className="modalOverlay">
+          <section
+            aria-label="Add provider"
+            className="providerModal"
+            role="dialog"
+          >
+            <div className="modalHeader">
+              <h2>Add provider</h2>
+              <button
+                aria-label="Close provider modal"
+                className="iconButton small"
+                onClick={() => setIsProviderModalOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="providerList">
+              {providerOptions.map((option) => (
+                <button
+                  className="providerOption"
+                  disabled={!option.configured}
+                  key={option.name}
+                >
+                  <span className="providerMark">
+                    <Bot size={17} />
+                  </span>
+                  <span className="providerCopy">
+                    <strong>{option.name}</strong>
+                    <em>{option.description}</em>
+                  </span>
+                  <span
+                    className={`providerState ${
+                      option.configured ? "configured" : ""
+                    }`}
+                  >
+                    {option.status}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -25,9 +25,24 @@ vi.mock("@tauri-apps/api/core", () => ({
   })),
 }));
 
+afterEach(() => {
+  cleanup();
+});
+
 test("renders waiting badge from app summary command", async () => {
   render(<App />);
 
   expect(await screen.findByText("Waiting for input")).toBeInTheDocument();
   expect(screen.getByText("Codex")).toBeInTheDocument();
+});
+
+test("opens provider modal and shows codex configured", async () => {
+  render(<App />);
+
+  fireEvent.click(screen.getByLabelText("Add provider"));
+
+  expect(await screen.findByRole("dialog", { name: "Add provider" })).toBeInTheDocument();
+  expect(screen.getByText("AI coding agent by OpenAI")).toBeInTheDocument();
+  expect(screen.getByText("Configured")).toBeInTheDocument();
+  expect(screen.getAllByText("Coming soon").length).toBeGreaterThan(0);
 });
