@@ -1,0 +1,68 @@
+use harness_bar::models::CodexHookEventType;
+use harness_bar::providers::codex::parse_codex_hook_event;
+
+#[test]
+fn parses_permission_waiting_hook() {
+    let raw = serde_json::json!({
+        "event_id": "evt-1",
+        "event_type": "permission.waiting",
+        "occurred_at": "2026-05-28T09:00:00Z",
+        "session_id": "session-1",
+        "task_id": "task-1",
+        "workspace_path": "/tmp/project",
+        "terminal_hint": "iTerm2",
+        "model": "gpt-5.1-codex",
+        "reason": "Terminal task is waiting for permission"
+    });
+
+    let event = parse_codex_hook_event(&raw).expect("event parses");
+
+    assert_eq!(event.event_id, "evt-1");
+    assert_eq!(event.event_type, CodexHookEventType::PermissionWaiting);
+    assert_eq!(event.occurred_at.to_rfc3339(), "2026-05-28T09:00:00+00:00");
+    assert_eq!(event.session_id.as_deref(), Some("session-1"));
+    assert_eq!(event.task_id.as_deref(), Some("task-1"));
+    assert_eq!(
+        event.workspace_path.as_deref().unwrap().to_string_lossy(),
+        "/tmp/project"
+    );
+    assert_eq!(event.terminal_hint.as_deref(), Some("iTerm2"));
+    assert_eq!(event.model.as_deref(), Some("gpt-5.1-codex"));
+    assert_eq!(
+        event
+            .payload
+            .get("reason")
+            .and_then(serde_json::Value::as_str),
+        Some("Terminal task is waiting for permission")
+    );
+}
+
+#[test]
+fn derives_stable_event_id_when_missing() {
+    let raw = serde_json::json!({
+        "event_type": "task.completed",
+        "occurred_at": "2026-05-28T09:00:03Z",
+        "session_id": "session-1",
+        "task_id": "task-1"
+    });
+
+    let first = parse_codex_hook_event(&raw).expect("first parses");
+    let second = parse_codex_hook_event(&raw).expect("second parses");
+
+    assert_eq!(first.event_id, second.event_id);
+    assert_eq!(first.event_type, CodexHookEventType::TaskCompleted);
+}
+
+#[test]
+fn rejects_unrecognized_event_type() {
+    let raw = serde_json::json!({
+        "event_type": "permission.maybe",
+        "occurred_at": "2026-05-28T09:00:00Z"
+    });
+
+    let err = parse_codex_hook_event(&raw).expect_err("unknown event is rejected");
+
+    assert!(err
+        .to_string()
+        .contains("unsupported Codex hook event type"));
+}
