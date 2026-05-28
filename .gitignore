@@ -3,6 +3,7 @@
 /node_modules/
 /dist/
 /.tauri/
+/src-tauri/gen/schemas/
 /.superpowers/
 *.db
 *.sqlite
