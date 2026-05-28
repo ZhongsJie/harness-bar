@@ -45,6 +45,7 @@
 - Create: `.gitignore`
 - Create: `Cargo.toml`
 - Create: `package.json`
+- Create: `tsconfig.json`
 - Create: `index.html`
 - Create: `src/main.tsx`
 - Create: `src/App.tsx`
@@ -52,6 +53,7 @@
 - Create: `src/types.ts`
 - Create: `src/mocks.ts`
 - Create: `src-tauri/Cargo.toml`
+- Create: `src-tauri/build.rs`
 - Create: `src-tauri/tauri.conf.json`
 - Create: `src-tauri/src/main.rs`
 - Create: `src-tauri/src/lib.rs`
@@ -133,6 +135,32 @@ Write `package.json`:
 ```
 
 - [ ] **Step 5: Create Vite entry files**
+
+Write `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["DOM", "DOM.Iterable", "ES2020"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "module": "ESNext",
+    "moduleResolution": "Node",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx"
+  },
+  "include": ["src"],
+  "references": []
+}
+```
 
 Write `index.html`:
 
@@ -414,6 +442,7 @@ Write `src-tauri/Cargo.toml`:
 name = "harness-bar"
 version = "0.1.0"
 edition = "2021"
+build = "build.rs"
 
 [lib]
 name = "harness_bar"
@@ -438,9 +467,20 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
 ```
 
 - [ ] **Step 10: Create Tauri config and app stubs**
+
+Write `src-tauri/build.rs`:
+
+```rust
+fn main() {
+    tauri_build::build();
+}
+```
 
 Write `src-tauri/tauri.conf.json`:
 
@@ -473,8 +513,7 @@ Write `src-tauri/tauri.conf.json`:
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
-    "icon": []
+    "targets": ["app"]
   }
 }
 ```
@@ -482,18 +521,12 @@ Write `src-tauri/tauri.conf.json`:
 Write `src-tauri/src/lib.rs`:
 
 ```rust
-pub mod commands;
-pub mod hook_server;
-pub mod models;
-pub mod notifications;
-pub mod providers;
-pub mod storage;
-pub mod usage;
 ```
 
 Write `src-tauri/src/main.rs`:
 
 ```rust
+#[cfg(not(test))]
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -501,6 +534,9 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("failed to run Harness Bar");
 }
+
+#[cfg(test)]
+fn main() {}
 ```
 
 - [ ] **Step 11: Verify scaffold builds as far as dependency availability allows**
@@ -520,7 +556,7 @@ Expected: dependencies install, frontend build succeeds, and Rust tests report z
 Run:
 
 ```bash
-git add .gitignore Cargo.toml package.json index.html src src-tauri
+git add .gitignore Cargo.toml package.json tsconfig.json index.html src src-tauri
 git commit -m "feat: scaffold tauri harness bar app"
 ```
 

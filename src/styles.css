@@ -1,0 +1,73 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  color: #111827;
+  background: #f5f5f7;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 420px; min-height: 620px; background: #f5f5f7; }
+button { font: inherit; }
+
+.popover {
+  width: 420px;
+  min-height: 620px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #ffffff;
+}
+
+.header, .providerRow, .sectionTitle, .activityItem, .footerCard div {
+  display: flex;
+  align-items: center;
+}
+
+.header { justify-content: space-between; }
+.header h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 0; }
+.statusBadge { color: #15803d; background: #eef9f0; border: 1px solid #b8e6c1; border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.providerRow { gap: 12px; }
+.providerButton, .iconButton, .usageCard, .chartCard, .activityCard, .footerCard, .infoCard {
+  border: 1px solid #d8dce3;
+  background: #ffffff;
+  border-radius: 8px;
+}
+.providerButton { flex: 1; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 16px; }
+.providerButton .chevron { margin-left: auto; color: #6b7280; }
+.iconButton { width: 44px; height: 44px; display: grid; place-items: center; color: #4b5563; }
+.usageCard { display: flex; justify-content: space-between; align-items: center; padding: 14px; }
+h2 { margin: 0 0 8px; font-size: 15px; font-weight: 700; letter-spacing: 0; }
+.usageValue { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: 0; }
+.usageValue span { font-size: 14px; font-weight: 400; color: #6b7280; }
+.muted { margin: 4px 0 0; color: #6b7280; font-size: 13px; }
+.note { margin: 14px 0 0; display: flex; align-items: center; gap: 8px; color: #6b7280; font-size: 12px; }
+.ring { width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(#0a84ff calc(var(--percent) * 1%), #e5e7eb 0); }
+.ring::before { content: ""; width: 68px; height: 68px; border-radius: 50%; background: #ffffff; position: absolute; }
+.ring span { position: relative; font-size: 22px; font-weight: 700; }
+.chartCard { padding: 14px; }
+.chart { height: 138px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; align-items: end; border-bottom: 1px solid #e5e7eb; }
+.barSlot { height: 116px; display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 6px; font-size: 11px; color: #6b7280; }
+.bar { width: 22px; min-height: 6px; border-radius: 4px 4px 0 0; background: #0a84ff; }
+.bar.hook { background: #34c759; }
+.bar.estimated { background: #ff9f0a; }
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #d8dce3; border-radius: 8px; overflow: hidden; }
+.metrics div { padding: 10px 8px; text-align: center; border-left: 1px solid #e5e7eb; }
+.metrics div:first-child { border-left: 0; }
+.metrics strong { display: block; font-size: 22px; font-weight: 600; }
+.metrics span { font-size: 12px; color: #6b7280; }
+.activityCard { padding: 10px 14px; }
+.sectionTitle { justify-content: space-between; }
+.sectionTitle button { border: 0; background: transparent; color: #0a84ff; font-size: 12px; }
+.activityItem { min-height: 36px; gap: 10px; border-top: 1px solid #eef0f3; font-size: 13px; }
+.activityItem:first-of-type { border-top: 0; }
+.activityItem em { margin-left: auto; color: #6b7280; font-style: normal; font-size: 12px; }
+.activityIcon { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: white; }
+.activityIcon.code { background: #0a84ff; }
+.activityIcon.success { background: #34c759; }
+.activityIcon.warning { background: #ff9f0a; }
+.activityIcon.review { background: #8b949e; }
+.footerCard { padding: 10px 14px; font-size: 12px; gap: 4px; display: flex; flex-direction: column; }
+.footerCard div { gap: 8px; }
+.footerCard span { width: 52px; color: #6b7280; }
+.footerCard strong { font-weight: 500; }
+.success { color: #15803d; }
