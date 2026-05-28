@@ -104,3 +104,46 @@ fn canonical_payload_for_dedup(raw: &Value) -> Value {
     }
     payload
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedCodexStatusSnapshot {
+    pub plan: Option<String>,
+    pub model: Option<String>,
+    pub usage_percent: Option<f64>,
+    pub reset_label: Option<String>,
+    pub limit_label: Option<String>,
+    pub raw_text: String,
+}
+
+pub fn parse_codex_status_snapshot(raw_text: &str) -> ParsedCodexStatusSnapshot {
+    let mut snapshot = ParsedCodexStatusSnapshot {
+        plan: None,
+        model: None,
+        usage_percent: None,
+        reset_label: None,
+        limit_label: None,
+        raw_text: raw_text.to_owned(),
+    };
+
+    for line in raw_text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if let Some(value) = line.strip_prefix("Plan:") {
+            snapshot.plan = Some(value.trim().to_owned());
+        } else if let Some(value) = line.strip_prefix("Model:") {
+            snapshot.model = Some(value.trim().to_owned());
+        } else if let Some(value) = line.strip_prefix("Credits:") {
+            snapshot.limit_label = Some(value.trim().to_owned());
+        } else if line.to_ascii_lowercase().starts_with("resets ") {
+            snapshot.reset_label = Some(line.to_owned());
+        } else if line.to_ascii_lowercase().contains("usage") {
+            snapshot.usage_percent = first_percent(line);
+        }
+    }
+
+    snapshot
+}
+
+fn first_percent(line: &str) -> Option<f64> {
+    line.split_whitespace()
+        .find_map(|part| part.strip_suffix('%'))
+        .and_then(|number| number.parse::<f64>().ok())
+}
