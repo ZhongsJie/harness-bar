@@ -1,5 +1,27 @@
-import { AlertCircle, Bot, CheckCircle2, ChevronDown, Code2, FileText, Info, Plus } from "lucide-react";
-import { codexSummary, recentActivity, weeklyUsage } from "./mocks";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  AlertCircle,
+  Bot,
+  CheckCircle2,
+  ChevronDown,
+  Code2,
+  FileText,
+  Info,
+  Plus,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  codexSummary,
+  recentActivity as fallbackActivity,
+  weeklyUsage as fallbackWeeklyUsage,
+} from "./mocks";
+import type { ActivityItem, DailyUsage, ProviderSummary } from "./types";
+
+interface AppSummary {
+  provider: ProviderSummary;
+  weeklyUsage: DailyUsage[];
+  recentActivity: ActivityItem[];
+}
 
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(1)}h`;
@@ -9,18 +31,47 @@ function formatMinutes(seconds: number): string {
   return `${Math.round(seconds / 60)}m`;
 }
 
+function statusLabel(status: ProviderSummary["status"]): string {
+  if (status === "waiting") return "Waiting for input";
+  if (status === "degraded") return "Codex degraded";
+  if (status === "disconnected") return "Disconnected";
+  return "Codex active";
+}
+
 export function App() {
+  const [summary, setSummary] = useState<AppSummary>({
+    provider: codexSummary,
+    weeklyUsage: fallbackWeeklyUsage,
+    recentActivity: fallbackActivity,
+  });
+
+  useEffect(() => {
+    invoke<AppSummary>("get_app_summary")
+      .then(setSummary)
+      .catch(() => {
+        setSummary({
+          provider: codexSummary,
+          weeklyUsage: fallbackWeeklyUsage,
+          recentActivity: fallbackActivity,
+        });
+      });
+  }, []);
+
+  const { provider, weeklyUsage, recentActivity } = summary;
+
   return (
     <main className="popover">
       <header className="header">
         <h1>Harness Bar</h1>
-        <span className="statusBadge">Codex active</span>
+        <span className={`statusBadge ${provider.status}`}>
+          {statusLabel(provider.status)}
+        </span>
       </header>
 
       <section className="providerRow">
         <button className="providerButton">
           <Bot size={20} />
-          <span>{codexSummary.name}</span>
+          <span>{provider.name}</span>
           <ChevronDown size={16} className="chevron" />
         </button>
         <button className="iconButton" aria-label="Add provider">
@@ -31,12 +82,19 @@ export function App() {
       <section className="usageCard">
         <div>
           <h2>Agentic usage</h2>
-          <p className="usageValue">{codexSummary.usagePercent}% <span>used</span></p>
-          <p className="muted">{codexSummary.resetLabel}</p>
-          <p className="note"><Info size={14} /> Codex counts toward ChatGPT agentic usage</p>
+          <p className="usageValue">
+            {provider.usagePercent ?? 0}% <span>used</span>
+          </p>
+          <p className="muted">{provider.resetLabel}</p>
+          <p className="note">
+            <Info size={14} /> Codex counts toward ChatGPT agentic usage
+          </p>
         </div>
-        <div className="ring" style={{ "--percent": codexSummary.usagePercent ?? 0 } as React.CSSProperties}>
-          <span>{codexSummary.usagePercent}%</span>
+        <div
+          className="ring"
+          style={{ "--percent": provider.usagePercent ?? 0 } as React.CSSProperties}
+        >
+          <span>{provider.usagePercent ?? 0}%</span>
         </div>
       </section>
 
@@ -45,7 +103,10 @@ export function App() {
         <div className="chart">
           {weeklyUsage.map((day) => (
             <div className="barSlot" key={day.day}>
-              <div className={`bar ${day.source}`} style={{ height: `${day.percent}%` }} />
+              <div
+                className={`bar ${day.source}`}
+                style={{ height: `${day.percent}%` }}
+              />
               <span>{day.day}</span>
             </div>
           ))}
@@ -53,14 +114,29 @@ export function App() {
       </section>
 
       <section className="metrics">
-        <div><strong>{codexSummary.tasksThisWeek}</strong><span>tasks</span></div>
-        <div><strong>{formatHours(codexSummary.activeSecondsThisWeek)}</strong><span>active</span></div>
-        <div><strong>{codexSummary.interventionsThisWeek}</strong><span>interventions</span></div>
-        <div><strong>{formatMinutes(codexSummary.averageTaskSeconds)}</strong><span>avg task</span></div>
+        <div>
+          <strong>{provider.tasksThisWeek}</strong>
+          <span>tasks</span>
+        </div>
+        <div>
+          <strong>{formatHours(provider.activeSecondsThisWeek)}</strong>
+          <span>active</span>
+        </div>
+        <div>
+          <strong>{provider.interventionsThisWeek}</strong>
+          <span>interventions</span>
+        </div>
+        <div>
+          <strong>{formatMinutes(provider.averageTaskSeconds)}</strong>
+          <span>avg task</span>
+        </div>
       </section>
 
       <section className="activityCard">
-        <div className="sectionTitle"><h2>Recent activity</h2><button>View all</button></div>
+        <div className="sectionTitle">
+          <h2>Recent activity</h2>
+          <button>View all</button>
+        </div>
         {recentActivity.map((item) => (
           <div className="activityItem" key={item.id}>
             <span className={`activityIcon ${item.kind}`}>
@@ -76,9 +152,18 @@ export function App() {
       </section>
 
       <section className="footerCard">
-        <div><span>Plan:</span><strong>{codexSummary.planLabel}</strong></div>
-        <div><span>Model:</span><strong>{codexSummary.modelLabel}</strong></div>
-        <div><span>Credits:</span><strong className="success">{codexSummary.creditsLabel}</strong></div>
+        <div>
+          <span>Plan:</span>
+          <strong>{provider.planLabel}</strong>
+        </div>
+        <div>
+          <span>Model:</span>
+          <strong>{provider.modelLabel}</strong>
+        </div>
+        <div>
+          <span>Credits:</span>
+          <strong className="success">{provider.creditsLabel}</strong>
+        </div>
       </section>
     </main>
   );
