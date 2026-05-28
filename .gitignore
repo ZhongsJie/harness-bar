@@ -4,6 +4,7 @@
 /dist/
 /.tauri/
 /src-tauri/gen/schemas/
+!/src-tauri/icons/icon.png
 /.superpowers/
 *.db
 *.sqlite

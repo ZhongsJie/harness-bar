@@ -55,6 +55,7 @@
 - Create: `src-tauri/Cargo.toml`
 - Create: `src-tauri/build.rs`
 - Create: `src-tauri/tauri.conf.json`
+- Create: `src-tauri/icons/icon.png`
 - Create: `src-tauri/src/main.rs`
 - Create: `src-tauri/src/lib.rs`
 
@@ -451,6 +452,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "harness-bar"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 anyhow = "1"
@@ -481,6 +483,8 @@ fn main() {
     tauri_build::build();
 }
 ```
+
+Create a temporary RGBA app icon at `src-tauri/icons/icon.png`. It can be a minimal placeholder during scaffold work, but it must be a valid RGBA PNG because `tauri::generate_context!()` reads the default icon path during Cargo builds. Replace it with a proper product icon in a later packaging task.
 
 Write `src-tauri/tauri.conf.json`:
 
