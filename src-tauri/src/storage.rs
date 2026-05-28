@@ -1,0 +1,271 @@
+use crate::models::{CodexHookEvent, CodexHookEventType};
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use sqlx::{sqlite::SqlitePoolOptions, Row, SqlitePool};
+
+#[derive(Clone)]
+pub struct Storage {
+    pool: SqlitePool,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredCodexSession {
+    pub session_id: String,
+    pub workspace_path: Option<String>,
+    pub terminal_hint: Option<String>,
+    pub model: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub task_count: i64,
+    pub intervention_count: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredCodexEvent {
+    pub event_id: String,
+    pub event_type: CodexHookEventType,
+    pub session_id: Option<String>,
+    pub task_id: Option<String>,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl Storage {
+    pub async fn in_memory() -> Result<Self> {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await?;
+        let storage = Self { pool };
+        storage.migrate().await?;
+        Ok(storage)
+    }
+
+    pub async fn open(path: &str) -> Result<Self> {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(5)
+            .connect(path)
+            .await?;
+        let storage = Self { pool };
+        storage.migrate().await?;
+        Ok(storage)
+    }
+
+    pub async fn migrate(&self) -> Result<()> {
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS providers (
+                provider_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS codex_sessions (
+                session_id TEXT PRIMARY KEY,
+                provider_id TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                workspace_path TEXT,
+                terminal_hint TEXT,
+                model TEXT,
+                status TEXT NOT NULL,
+                active_duration_seconds INTEGER NOT NULL DEFAULT 0,
+                task_count INTEGER NOT NULL DEFAULT 0,
+                intervention_count INTEGER NOT NULL DEFAULT 0,
+                latest_status_snapshot_id TEXT
+            );
+            CREATE TABLE IF NOT EXISTS codex_events (
+                event_id TEXT PRIMARY KEY,
+                provider_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                session_id TEXT,
+                task_id TEXT,
+                payload TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_codex_events_provider_time ON codex_events(provider_id, occurred_at);
+            CREATE INDEX IF NOT EXISTS idx_codex_events_session ON codex_events(session_id);
+            "#
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn record_codex_event(&self, event: &CodexHookEvent) -> Result<()> {
+        sqlx::query(
+            r#"
+            INSERT OR IGNORE INTO codex_events
+            (event_id, provider_id, event_type, occurred_at, session_id, task_id, payload)
+            VALUES (?, 'codex', ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(&event.event_id)
+        .bind(event_type_to_text(&event.event_type))
+        .bind(event.occurred_at.to_rfc3339())
+        .bind(&event.session_id)
+        .bind(&event.task_id)
+        .bind(event.payload.to_string())
+        .execute(&self.pool)
+        .await?;
+
+        self.apply_event_to_session(event).await?;
+        Ok(())
+    }
+
+    async fn apply_event_to_session(&self, event: &CodexHookEvent) -> Result<()> {
+        let Some(session_id) = &event.session_id else {
+            return Ok(());
+        };
+
+        if event.event_type == CodexHookEventType::SessionStarted {
+            sqlx::query(
+                r#"
+                INSERT OR IGNORE INTO codex_sessions
+                (session_id, provider_id, started_at, workspace_path, terminal_hint, model, status)
+                VALUES (?, 'codex', ?, ?, ?, ?, 'active')
+                "#,
+            )
+            .bind(session_id)
+            .bind(event.occurred_at.to_rfc3339())
+            .bind(
+                event
+                    .workspace_path
+                    .as_ref()
+                    .map(|path| path.to_string_lossy().to_string()),
+            )
+            .bind(&event.terminal_hint)
+            .bind(&event.model)
+            .execute(&self.pool)
+            .await?;
+        }
+
+        if event.event_type == CodexHookEventType::TaskStarted {
+            sqlx::query(
+                "UPDATE codex_sessions SET task_count = task_count + 1 WHERE session_id = ?",
+            )
+            .bind(session_id)
+            .execute(&self.pool)
+            .await?;
+        }
+
+        if matches!(
+            event.event_type,
+            CodexHookEventType::PermissionWaiting | CodexHookEventType::InputWaiting
+        ) {
+            sqlx::query(
+                "UPDATE codex_sessions SET intervention_count = intervention_count + 1, status = 'waiting' WHERE session_id = ?",
+            )
+            .bind(session_id)
+            .execute(&self.pool)
+            .await?;
+        }
+
+        if event.event_type == CodexHookEventType::SessionEnded {
+            sqlx::query("UPDATE codex_sessions SET ended_at = ?, status = 'ended' WHERE session_id = ?")
+                .bind(event.occurred_at.to_rfc3339())
+                .bind(session_id)
+                .execute(&self.pool)
+                .await?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn get_codex_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<StoredCodexSession>> {
+        let row = sqlx::query(
+            r#"
+            SELECT session_id, workspace_path, terminal_hint, model, started_at, ended_at, task_count, intervention_count
+            FROM codex_sessions WHERE session_id = ?
+            "#,
+        )
+        .bind(session_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(row_to_session).transpose()
+    }
+
+    pub async fn list_codex_events(
+        &self,
+        provider_id: &str,
+        limit: i64,
+    ) -> Result<Vec<StoredCodexEvent>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT event_id, event_type, session_id, task_id, occurred_at
+            FROM codex_events
+            WHERE provider_id = ?
+            ORDER BY occurred_at DESC
+            LIMIT ?
+            "#,
+        )
+        .bind(provider_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_event).collect()
+    }
+}
+
+fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexSession> {
+    Ok(StoredCodexSession {
+        session_id: row.try_get("session_id")?,
+        workspace_path: row.try_get("workspace_path")?,
+        terminal_hint: row.try_get("terminal_hint")?,
+        model: row.try_get("model")?,
+        started_at: DateTime::parse_from_rfc3339(
+            row.try_get::<String, _>("started_at")?.as_str(),
+        )?
+        .with_timezone(&Utc),
+        ended_at: row
+            .try_get::<Option<String>, _>("ended_at")?
+            .map(|value| DateTime::parse_from_rfc3339(&value).map(|dt| dt.with_timezone(&Utc)))
+            .transpose()?,
+        task_count: row.try_get("task_count")?,
+        intervention_count: row.try_get("intervention_count")?,
+    })
+}
+
+fn row_to_event(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexEvent> {
+    Ok(StoredCodexEvent {
+        event_id: row.try_get("event_id")?,
+        event_type: event_type_from_text(row.try_get::<String, _>("event_type")?.as_str())?,
+        session_id: row.try_get("session_id")?,
+        task_id: row.try_get("task_id")?,
+        occurred_at: DateTime::parse_from_rfc3339(
+            row.try_get::<String, _>("occurred_at")?.as_str(),
+        )?
+        .with_timezone(&Utc),
+    })
+}
+
+fn event_type_to_text(event_type: &CodexHookEventType) -> &'static str {
+    match event_type {
+        CodexHookEventType::SessionStarted => "session.started",
+        CodexHookEventType::SessionEnded => "session.ended",
+        CodexHookEventType::TaskStarted => "task.started",
+        CodexHookEventType::TaskCompleted => "task.completed",
+        CodexHookEventType::TaskFailed => "task.failed",
+        CodexHookEventType::PermissionWaiting => "permission.waiting",
+        CodexHookEventType::InputWaiting => "input.waiting",
+        CodexHookEventType::StatusSnapshot => "status.snapshot",
+    }
+}
+
+fn event_type_from_text(value: &str) -> Result<CodexHookEventType> {
+    Ok(match value {
+        "session.started" => CodexHookEventType::SessionStarted,
+        "session.ended" => CodexHookEventType::SessionEnded,
+        "task.started" => CodexHookEventType::TaskStarted,
+        "task.completed" => CodexHookEventType::TaskCompleted,
+        "task.failed" => CodexHookEventType::TaskFailed,
+        "permission.waiting" => CodexHookEventType::PermissionWaiting,
+        "input.waiting" => CodexHookEventType::InputWaiting,
+        "status.snapshot" => CodexHookEventType::StatusSnapshot,
+        other => anyhow::bail!("unsupported stored Codex event type: {other}"),
+    })
+}
