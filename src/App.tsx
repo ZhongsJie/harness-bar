@@ -170,7 +170,7 @@ export function App() {
           <h2>Recent activity</h2>
           <button>View all</button>
         </div>
-        {recentActivity.map((item) => (
+        {recentActivity.slice(0, 3).map((item) => (
           <div className="activityItem" key={item.id}>
             <span className={`activityIcon ${item.kind}`}>
               {item.kind === "code" && <Code2 size={15} />}

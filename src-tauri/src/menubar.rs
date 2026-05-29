@@ -101,7 +101,7 @@ fn show_popover(app: &AppHandle<Wry>, tray_rect: Option<Rect>) {
 fn show_window_at_tray_rect(window: &WebviewWindow, tray_rect: Rect) {
     let window_size = window
         .outer_size()
-        .unwrap_or_else(|_| PhysicalSize::new(420, 620));
+        .unwrap_or_else(|_| PhysicalSize::new(360, 560));
     let position = popover_position_for_tray_rect(tray_rect, window_size);
 
     let _ = window.set_position(position);
