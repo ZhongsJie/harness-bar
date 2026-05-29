@@ -1,7 +1,11 @@
 use crate::models::{CodexHookEvent, CodexHookEventType};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use sqlx::{sqlite::SqlitePoolOptions, Row, SqlitePool};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    Row, SqlitePool,
+};
+use std::path::Path;
 
 #[derive(Clone)]
 pub struct Storage {
@@ -14,10 +18,12 @@ pub struct StoredCodexSession {
     pub workspace_path: Option<String>,
     pub terminal_hint: Option<String>,
     pub model: Option<String>,
+    pub status: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
     pub task_count: i64,
     pub intervention_count: i64,
+    pub latest_status_snapshot_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -27,6 +33,7 @@ pub struct StoredCodexEvent {
     pub session_id: Option<String>,
     pub task_id: Option<String>,
     pub occurred_at: DateTime<Utc>,
+    pub payload: serde_json::Value,
 }
 
 impl Storage {
@@ -44,6 +51,19 @@ impl Storage {
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
             .connect(path)
+            .await?;
+        let storage = Self { pool };
+        storage.migrate().await?;
+        Ok(storage)
+    }
+
+    pub async fn open_file(path: impl AsRef<Path>) -> Result<Self> {
+        let options = SqliteConnectOptions::new()
+            .filename(path.as_ref())
+            .create_if_missing(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(5)
+            .connect_with(options)
             .await?;
         let storage = Self { pool };
         storage.migrate().await?;
@@ -163,23 +183,32 @@ impl Storage {
         }
 
         if event.event_type == CodexHookEventType::SessionEnded {
-            sqlx::query("UPDATE codex_sessions SET ended_at = ?, status = 'ended' WHERE session_id = ?")
-                .bind(event.occurred_at.to_rfc3339())
-                .bind(session_id)
-                .execute(&self.pool)
-                .await?;
+            sqlx::query(
+                "UPDATE codex_sessions SET ended_at = ?, status = 'ended' WHERE session_id = ?",
+            )
+            .bind(event.occurred_at.to_rfc3339())
+            .bind(session_id)
+            .execute(&self.pool)
+            .await?;
+        }
+
+        if event.event_type == CodexHookEventType::StatusSnapshot {
+            sqlx::query(
+                "UPDATE codex_sessions SET latest_status_snapshot_id = ? WHERE session_id = ?",
+            )
+            .bind(&event.event_id)
+            .bind(session_id)
+            .execute(&self.pool)
+            .await?;
         }
 
         Ok(())
     }
 
-    pub async fn get_codex_session(
-        &self,
-        session_id: &str,
-    ) -> Result<Option<StoredCodexSession>> {
+    pub async fn get_codex_session(&self, session_id: &str) -> Result<Option<StoredCodexSession>> {
         let row = sqlx::query(
             r#"
-            SELECT session_id, workspace_path, terminal_hint, model, started_at, ended_at, task_count, intervention_count
+            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, task_count, intervention_count, latest_status_snapshot_id
             FROM codex_sessions WHERE session_id = ?
             "#,
         )
@@ -190,6 +219,26 @@ impl Storage {
         row.map(row_to_session).transpose()
     }
 
+    pub async fn list_codex_sessions_since(
+        &self,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<StoredCodexSession>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, task_count, intervention_count, latest_status_snapshot_id
+            FROM codex_sessions
+            WHERE started_at >= ? OR ended_at >= ? OR ended_at IS NULL
+            ORDER BY started_at DESC
+            "#,
+        )
+        .bind(since.to_rfc3339())
+        .bind(since.to_rfc3339())
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_session).collect()
+    }
+
     pub async fn list_codex_events(
         &self,
         provider_id: &str,
@@ -197,7 +246,7 @@ impl Storage {
     ) -> Result<Vec<StoredCodexEvent>> {
         let rows = sqlx::query(
             r#"
-            SELECT event_id, event_type, session_id, task_id, occurred_at
+            SELECT event_id, event_type, session_id, task_id, occurred_at, payload
             FROM codex_events
             WHERE provider_id = ?
             ORDER BY occurred_at DESC
@@ -211,6 +260,22 @@ impl Storage {
 
         rows.into_iter().map(row_to_event).collect()
     }
+
+    pub async fn latest_codex_status_snapshot(&self) -> Result<Option<StoredCodexEvent>> {
+        let row = sqlx::query(
+            r#"
+            SELECT event_id, event_type, session_id, task_id, occurred_at, payload
+            FROM codex_events
+            WHERE provider_id = 'codex' AND event_type = 'status.snapshot'
+            ORDER BY occurred_at DESC
+            LIMIT 1
+            "#,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(row_to_event).transpose()
+    }
 }
 
 fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexSession> {
@@ -219,16 +284,16 @@ fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexSession> {
         workspace_path: row.try_get("workspace_path")?,
         terminal_hint: row.try_get("terminal_hint")?,
         model: row.try_get("model")?,
-        started_at: DateTime::parse_from_rfc3339(
-            row.try_get::<String, _>("started_at")?.as_str(),
-        )?
-        .with_timezone(&Utc),
+        status: row.try_get("status")?,
+        started_at: DateTime::parse_from_rfc3339(row.try_get::<String, _>("started_at")?.as_str())?
+            .with_timezone(&Utc),
         ended_at: row
             .try_get::<Option<String>, _>("ended_at")?
             .map(|value| DateTime::parse_from_rfc3339(&value).map(|dt| dt.with_timezone(&Utc)))
             .transpose()?,
         task_count: row.try_get("task_count")?,
         intervention_count: row.try_get("intervention_count")?,
+        latest_status_snapshot_id: row.try_get("latest_status_snapshot_id")?,
     })
 }
 
@@ -242,6 +307,7 @@ fn row_to_event(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexEvent> {
             row.try_get::<String, _>("occurred_at")?.as_str(),
         )?
         .with_timezone(&Utc),
+        payload: serde_json::from_str(&row.try_get::<String, _>("payload")?)?,
     })
 }
 

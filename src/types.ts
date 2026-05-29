@@ -8,6 +8,12 @@ export interface ProviderSummary {
   usagePercent: number | null;
   usageSource: UsageSource;
   resetLabel: string;
+  fiveHourUsedSeconds: number;
+  fiveHourLimitSeconds: number;
+  fiveHourUsagePercent: number;
+  weeklyUsedSeconds: number;
+  currentSessionSeconds: number;
+  sessionCountThisWeek: number;
   tasksThisWeek: number;
   activeSecondsThisWeek: number;
   interventionsThisWeek: number;
