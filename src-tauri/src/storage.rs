@@ -321,6 +321,8 @@ fn event_type_to_text(event_type: &CodexHookEventType) -> &'static str {
         CodexHookEventType::PermissionWaiting => "permission.waiting",
         CodexHookEventType::InputWaiting => "input.waiting",
         CodexHookEventType::StatusSnapshot => "status.snapshot",
+        CodexHookEventType::CompactionStarted => "compaction.started",
+        CodexHookEventType::CompactionCompleted => "compaction.completed",
     }
 }
 
@@ -334,6 +336,8 @@ fn event_type_from_text(value: &str) -> Result<CodexHookEventType> {
         "permission.waiting" => CodexHookEventType::PermissionWaiting,
         "input.waiting" => CodexHookEventType::InputWaiting,
         "status.snapshot" => CodexHookEventType::StatusSnapshot,
+        "compaction.started" => CodexHookEventType::CompactionStarted,
+        "compaction.completed" => CodexHookEventType::CompactionCompleted,
         other => anyhow::bail!("unsupported stored Codex event type: {other}"),
     })
 }

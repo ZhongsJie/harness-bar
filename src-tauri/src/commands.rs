@@ -364,6 +364,8 @@ fn activity_from_event(event: &StoredCodexEvent, now: DateTime<Utc>) -> Option<A
         CodexHookEventType::InputWaiting => ("Waiting for input", "warning"),
         CodexHookEventType::SessionStarted => ("Session started", "code"),
         CodexHookEventType::SessionEnded => ("Session ended", "success"),
+        CodexHookEventType::CompactionStarted => ("Compaction started", "code"),
+        CodexHookEventType::CompactionCompleted => ("Compaction completed", "success"),
         CodexHookEventType::StatusSnapshot => return None,
     };
 

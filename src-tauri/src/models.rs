@@ -39,6 +39,10 @@ pub enum CodexHookEventType {
     InputWaiting,
     #[serde(rename = "status.snapshot")]
     StatusSnapshot,
+    #[serde(rename = "compaction.started")]
+    CompactionStarted,
+    #[serde(rename = "compaction.completed")]
+    CompactionCompleted,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

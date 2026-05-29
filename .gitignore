@@ -10,3 +10,6 @@
 *.sqlite
 *.log
 .DS_Store
+.codegraph
+.cursor
+data

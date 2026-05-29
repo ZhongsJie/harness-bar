@@ -1,4 +1,6 @@
-use harness_bar::hook_server::{default_hook_addr, ingest_codex_hook, DEFAULT_HOOK_PORT};
+use harness_bar::hook_server::{
+    default_hook_addr, ingest_codex_hook, ingest_provider_hook, DEFAULT_HOOK_PORT,
+};
 use harness_bar::models::CodexHookEventType;
 use harness_bar::notifications::{intervention_from_event, NotificationAction};
 use harness_bar::providers::codex::parse_codex_hook_event;
@@ -137,7 +139,10 @@ fn permission_waiting_event_creates_intervention() {
     assert_eq!(intervention.body, "Terminal task is waiting for permission");
     assert_eq!(
         intervention.actions,
-        vec![NotificationAction::OpenTerminal, NotificationAction::Dismiss]
+        vec![
+            NotificationAction::OpenTerminal,
+            NotificationAction::Dismiss
+        ]
     );
 }
 
@@ -172,4 +177,118 @@ async fn ingest_codex_hook_returns_stored_event_for_notifications() {
         .expect("events load")
         .iter()
         .any(|stored| stored.event_id == "evt-input"));
+}
+
+#[tokio::test]
+async fn ingest_official_codex_permission_request_as_intervention() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-official",
+        "turn_id": "turn-1",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "PermissionRequest",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": { "cmd": "cargo test" }
+    });
+
+    let event = ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    assert_eq!(event.event_type, CodexHookEventType::PermissionWaiting);
+    assert_eq!(event.session_id.as_deref(), Some("session-official"));
+    assert_eq!(event.task_id.as_deref(), Some("turn-1"));
+    assert_eq!(
+        event.workspace_path.as_deref().unwrap().to_string_lossy(),
+        "/tmp/project"
+    );
+    assert_eq!(event.model.as_deref(), Some("gpt-5.1-codex"));
+
+    let intervention = intervention_from_event(&event).expect("intervention exists");
+    assert_eq!(intervention.title, "Codex needs input");
+    assert!(intervention.body.contains("Bash"));
+}
+
+#[tokio::test]
+async fn ingest_official_codex_user_prompt_as_task_started() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-official",
+        "turn_id": "turn-2",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "UserPromptSubmit",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "prompt": "implement the hook adapter"
+    });
+
+    let event = ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    assert_eq!(event.event_type, CodexHookEventType::TaskStarted);
+    assert_eq!(event.task_id.as_deref(), Some("turn-2"));
+}
+
+#[tokio::test]
+async fn ingest_official_codex_stop_as_session_ended() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-official",
+        "turn_id": "turn-3",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "Stop",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "stop_hook_active": false,
+        "last_assistant_message": "done"
+    });
+
+    let event = ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    assert_eq!(event.event_type, CodexHookEventType::SessionEnded);
+    assert_eq!(event.session_id.as_deref(), Some("session-official"));
+}
+
+#[tokio::test]
+async fn ingest_official_codex_post_compact_as_compaction_completed() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-official",
+        "turn_id": "turn-4",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "PostCompact",
+        "model": "gpt-5.1-codex",
+        "trigger": "manual"
+    });
+
+    let event = ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    assert_eq!(event.event_type, CodexHookEventType::CompactionCompleted);
+    assert_eq!(event.task_id.as_deref(), Some("turn-4"));
+}
+
+#[tokio::test]
+async fn ingest_provider_hook_rejects_unknown_provider() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-other",
+        "hook_event_name": "SessionStart"
+    });
+
+    let err = ingest_provider_hook(&storage, "unknown", &raw)
+        .await
+        .expect_err("unknown provider is rejected");
+
+    assert!(err.to_string().contains("unsupported hook provider"));
 }

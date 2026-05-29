@@ -1,8 +1,13 @@
+use crate::agent_hooks::{agent_event_to_codex_event, parse_provider_hook, CODEX_PROVIDER_ID};
 use crate::notifications::intervention_from_event;
-use crate::providers::codex::parse_codex_hook_event;
 use crate::storage::Storage;
 use anyhow::Result;
-use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
+use axum::{
+    extract::{Path as AxumPath, State},
+    http::StatusCode,
+    routing::post,
+    Json, Router,
+};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use tauri::{AppHandle, Wry};
@@ -18,7 +23,7 @@ pub struct HookServerState {
 
 pub fn router(state: HookServerState) -> Router {
     Router::new()
-        .route("/hooks/codex", post(receive_codex_hook))
+        .route("/hooks/:provider", post(receive_provider_hook))
         .with_state(state)
 }
 
@@ -26,16 +31,26 @@ pub async fn ingest_codex_hook(
     storage: &Storage,
     payload: &Value,
 ) -> Result<crate::models::CodexHookEvent> {
-    let event = parse_codex_hook_event(payload)?;
+    ingest_provider_hook(storage, CODEX_PROVIDER_ID, payload).await
+}
+
+pub async fn ingest_provider_hook(
+    storage: &Storage,
+    provider_id: &str,
+    payload: &Value,
+) -> Result<crate::models::CodexHookEvent> {
+    let agent_event = parse_provider_hook(provider_id, payload)?;
+    let event = agent_event_to_codex_event(agent_event)?;
     storage.record_codex_event(&event).await?;
     Ok(event)
 }
 
-async fn receive_codex_hook(
+async fn receive_provider_hook(
     State(state): State<HookServerState>,
+    AxumPath(provider): AxumPath<String>,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let event = ingest_codex_hook(&state.storage, &payload)
+    let event = ingest_provider_hook(&state.storage, &provider, &payload)
         .await
         .map_err(|err| (StatusCode::BAD_REQUEST, err.to_string()))?;
     notify_intervention_if_needed(state.app_handle.as_ref(), &event);

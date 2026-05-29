@@ -1,3 +1,4 @@
+pub mod agent_hooks;
 pub mod commands;
 pub mod hook_server;
 pub mod menubar;
