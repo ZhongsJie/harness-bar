@@ -68,16 +68,34 @@ fn notify_intervention_if_needed(
     event: &crate::models::CodexHookEvent,
 ) {
     let Some(app_handle) = app_handle else {
+        eprintln!("[harness-bar] notify skipped: no app_handle");
         return;
     };
     let Some(intervention) = intervention_from_event(event) else {
+        eprintln!(
+            "[harness-bar] notify skipped: event is not an intervention (type={:?})",
+            event.event_type
+        );
         return;
     };
 
-    let _ = app_handle
-        .notification()
-        .builder()
-        .title(intervention.title)
-        .body(intervention.body)
-        .show();
+    let title = intervention.title.clone();
+    let body = intervention.body.clone();
+    let handle = app_handle.clone();
+
+    // 临时方案：直接调 show，不在 run_on_main_thread 中嵌套 AppHandle clone
+    // 如果 dev 模式下通知不弹，用 release build 测
+    let handle_for_thread = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let result = handle_for_thread
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show();
+        match result {
+            Ok(_) => eprintln!("[harness-bar] notification sent ok"),
+            Err(e) => eprintln!("[harness-bar] notification error: {e}"),
+        }
+    });
 }
