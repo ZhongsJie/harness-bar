@@ -16,8 +16,12 @@
         "title": "Harness Bar",
         "width": 420,
         "height": 620,
+        "decorations": false,
+        "alwaysOnTop": true,
         "resizable": false,
-        "visible": true
+        "skipTaskbar": true,
+        "visible": false,
+        "visibleOnAllWorkspaces": true
       }
     ],
     "security": {

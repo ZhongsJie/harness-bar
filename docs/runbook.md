@@ -41,7 +41,7 @@ Run the Tauri app:
 npm run tauri dev
 ```
 
-The app is configured as a macOS tray/menu-bar style utility with a fixed popover UI. If the Tauri dev command opens a macOS window during development, keep using it for integration checks until the tray shell is fully wired.
+The app is configured as a macOS menu bar utility. It starts without a Dock-facing window, shows a template icon in the top menu bar, opens the popover when that icon is clicked, and hides the popover when it loses focus or receives a close request.
 
 ## Verification
 
