@@ -12,6 +12,12 @@ vi.mock("@tauri-apps/api/core", () => ({
       usagePercent: 68,
       usageSource: "status",
       resetLabel: "Resets in 2d 14h",
+      fiveHourUsedSeconds: 7200,
+      fiveHourLimitSeconds: 18000,
+      fiveHourUsagePercent: 40,
+      weeklyUsedSeconds: 36000,
+      currentSessionSeconds: 1200,
+      sessionCountThisWeek: 5,
       tasksThisWeek: 42,
       activeSecondsThisWeek: 66960,
       interventionsThisWeek: 7,
@@ -22,6 +28,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     },
     weeklyUsage: [],
     recentActivity: [],
+    sessionSummaries: [],
   })),
 }));
 

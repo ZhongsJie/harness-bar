@@ -8,6 +8,7 @@ import {
   FileText,
   Info,
   Plus,
+  Terminal,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -16,12 +17,13 @@ import {
   recentActivity as fallbackActivity,
   weeklyUsage as fallbackWeeklyUsage,
 } from "./mocks";
-import type { ActivityItem, DailyUsage, ProviderSummary } from "./types";
+import type { ActivityItem, DailyUsage, ProviderSummary, SessionSummary } from "./types";
 
 interface AppSummary {
   provider: ProviderSummary;
   weeklyUsage: DailyUsage[];
   recentActivity: ActivityItem[];
+  sessionSummaries: SessionSummary[];
 }
 
 const providerOptions = [
@@ -33,13 +35,13 @@ const providerOptions = [
   },
   {
     name: "Claude",
-    description: "Anthropic's AI assistant",
+    description: "Anthropic AI assistant",
     status: "Coming soon",
     configured: false,
   },
   {
     name: "Gemini",
-    description: "Google's AI assistant",
+    description: "Google AI assistant",
     status: "Coming soon",
     configured: false,
   },
@@ -59,11 +61,41 @@ function formatMinutes(seconds: number): string {
   return `${Math.round(seconds / 60)}m`;
 }
 
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return formatMinutes(seconds);
+  return formatHours(seconds);
+}
+
 function statusLabel(status: ProviderSummary["status"]): string {
   if (status === "waiting") return "Waiting for input";
   if (status === "degraded") return "Codex degraded";
   if (status === "disconnected") return "Disconnected";
   return "Codex active";
+}
+
+function sessionStatusLabel(status: string): string {
+  if (status === "waiting") return "needs input";
+  if (status === "ended") return "ended";
+  return "active";
+}
+
+function sessionTimeLabel(startedAt: string): string {
+  const started = new Date(startedAt);
+  const now = Date.now();
+  const diffMs = now - started.getTime();
+  const diffMin = Math.round(diffMs / 60000);
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `${diffH}h ago`;
+  return `${Math.round(diffH / 24)}d ago`;
+}
+
+function sessionWorkspaceLabel(workspace: string | null): string {
+  if (!workspace) return "unknown";
+  const parts = workspace.split("/");
+  return parts[parts.length - 1] || workspace;
 }
 
 export function App() {
@@ -72,6 +104,7 @@ export function App() {
     provider: codexSummary,
     weeklyUsage: fallbackWeeklyUsage,
     recentActivity: fallbackActivity,
+    sessionSummaries: [],
   });
 
   useEffect(() => {
@@ -82,11 +115,12 @@ export function App() {
           provider: codexSummary,
           weeklyUsage: fallbackWeeklyUsage,
           recentActivity: fallbackActivity,
+          sessionSummaries: [],
         });
       });
   }, []);
 
-  const { provider, weeklyUsage, recentActivity } = summary;
+  const { provider, weeklyUsage, recentActivity, sessionSummaries } = summary;
 
   return (
     <main className="popover">
@@ -118,16 +152,18 @@ export function App() {
           <p className="usageValue">
             {provider.usagePercent ?? 0}% <span>used</span>
           </p>
-          <p className="muted">{provider.resetLabel}</p>
+          <p className="muted">
+            {formatHours(provider.fiveHourUsedSeconds)} / {formatHours(provider.fiveHourLimitSeconds)} this window
+          </p>
           <p className="note">
-            <Info size={14} /> Codex counts toward ChatGPT agentic usage
+            <Info size={14} /> {provider.resetLabel}
           </p>
         </div>
         <div
           className="ring"
-          style={{ "--percent": provider.usagePercent ?? 0 } as React.CSSProperties}
+          style={{ "--percent": provider.fiveHourUsagePercent } as React.CSSProperties}
         >
-          <span>{provider.usagePercent ?? 0}%</span>
+          <span>{provider.fiveHourUsagePercent}%</span>
         </div>
       </section>
 
@@ -148,22 +184,48 @@ export function App() {
 
       <section className="metrics">
         <div>
+          <strong>{provider.sessionCountThisWeek}</strong>
+          <span>sessions</span>
+        </div>
+        <div>
+          <strong>{formatHours(provider.fiveHourUsedSeconds)}</strong>
+          <span>5h used</span>
+        </div>
+        <div>
+          <strong>{formatDuration(provider.currentSessionSeconds)}</strong>
+          <span>current</span>
+        </div>
+        <div>
           <strong>{provider.tasksThisWeek}</strong>
           <span>tasks</span>
         </div>
-        <div>
-          <strong>{formatHours(provider.activeSecondsThisWeek)}</strong>
-          <span>active</span>
-        </div>
-        <div>
-          <strong>{provider.interventionsThisWeek}</strong>
-          <span>interventions</span>
-        </div>
-        <div>
-          <strong>{formatMinutes(provider.averageTaskSeconds)}</strong>
-          <span>avg task</span>
-        </div>
       </section>
+
+      {sessionSummaries.length > 0 && (
+        <section className="sessionCard">
+          <h2>Sessions</h2>
+          <div className="sessionList">
+            {sessionSummaries.map((session) => (
+              <div className="sessionItem" key={session.sessionId}>
+                <span className={`sessionDot ${session.status}`} />
+                <span className="sessionWorkspace">
+                  <Terminal size={12} />
+                  {sessionWorkspaceLabel(session.workspace)}
+                </span>
+                <span className="sessionMeta">
+                  {session.taskCount} tasks &middot; {formatDuration(session.activeSeconds)}
+                </span>
+                <span className={`sessionStatus ${session.status}`}>
+                  {sessionStatusLabel(session.status)}
+                </span>
+                <span className="sessionTime">
+                  {sessionTimeLabel(session.startedAt)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="activityCard">
         <div className="sectionTitle">

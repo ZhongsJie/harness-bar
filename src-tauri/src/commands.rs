@@ -50,10 +50,24 @@ pub struct ActivityItemView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SessionSummaryView {
+    pub session_id: String,
+    pub workspace: Option<String>,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub active_seconds: i64,
+    pub task_count: i64,
+    pub status: String,
+    pub has_intervention: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSummaryView {
     pub provider: ProviderSummaryView,
     pub weekly_usage: Vec<DailyUsageView>,
     pub recent_activity: Vec<ActivityItemView>,
+    pub session_summaries: Vec<SessionSummaryView>,
 }
 
 #[derive(Clone)]
@@ -130,6 +144,20 @@ pub async fn build_app_summary_from_storage(
 
     let recent_events = storage.list_codex_events("codex", 12).await?;
 
+    let session_summaries: Vec<SessionSummaryView> = sessions
+        .iter()
+        .map(|session| SessionSummaryView {
+            session_id: session.session_id.clone(),
+            workspace: session.workspace_path.as_ref().map(|path| path.to_string()),
+            started_at: session.started_at.to_rfc3339(),
+            ended_at: session.ended_at.map(|dt| dt.to_rfc3339()),
+            active_seconds: overlap_seconds(session, session.started_at, now, now),
+            task_count: session.task_count,
+            status: session.status.clone(),
+            has_intervention: session.intervention_count > 0,
+        })
+        .collect();
+
     Ok(AppSummaryView {
         provider: ProviderSummaryView {
             id: "codex".to_owned(),
@@ -171,6 +199,7 @@ pub async fn build_app_summary_from_storage(
             .filter_map(|event| activity_from_event(event, now))
             .take(4)
             .collect(),
+        session_summaries,
     })
 }
 
@@ -260,6 +289,7 @@ fn fallback_app_summary() -> AppSummaryView {
                 occurred_label: "2h ago".to_owned(),
             },
         ],
+        session_summaries: vec![],
     }
 }
 

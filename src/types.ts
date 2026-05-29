@@ -35,3 +35,14 @@ export interface ActivityItem {
   kind: "code" | "success" | "warning" | "review";
   occurredLabel: string;
 }
+
+export interface SessionSummary {
+  sessionId: string;
+  workspace: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  activeSeconds: number;
+  taskCount: number;
+  status: string;
+  hasIntervention: boolean;
+}
