@@ -1,6 +1,8 @@
+use harness_bar::hook_server::{default_hook_addr, ingest_codex_hook, DEFAULT_HOOK_PORT};
 use harness_bar::models::CodexHookEventType;
 use harness_bar::notifications::{intervention_from_event, NotificationAction};
 use harness_bar::providers::codex::parse_codex_hook_event;
+use harness_bar::storage::Storage;
 
 #[test]
 fn parses_permission_waiting_hook() {
@@ -137,4 +139,37 @@ fn permission_waiting_event_creates_intervention() {
         intervention.actions,
         vec![NotificationAction::OpenTerminal, NotificationAction::Dismiss]
     );
+}
+
+#[test]
+fn default_hook_addr_is_localhost_only() {
+    assert_eq!(
+        default_hook_addr().to_string(),
+        format!("127.0.0.1:{DEFAULT_HOOK_PORT}")
+    );
+}
+
+#[tokio::test]
+async fn ingest_codex_hook_returns_stored_event_for_notifications() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "event_id": "evt-input",
+        "event_type": "input.waiting",
+        "occurred_at": "2026-05-28T09:00:00Z",
+        "session_id": "session-1",
+        "reason": "Codex is waiting for a reply"
+    });
+
+    let event = ingest_codex_hook(&storage, &raw)
+        .await
+        .expect("hook ingests");
+
+    assert_eq!(event.event_id, "evt-input");
+    assert_eq!(event.event_type, CodexHookEventType::InputWaiting);
+    assert!(storage
+        .list_codex_events("codex", 10)
+        .await
+        .expect("events load")
+        .iter()
+        .any(|stored| stored.event_id == "evt-input"));
 }
