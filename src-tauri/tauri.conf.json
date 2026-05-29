@@ -20,10 +20,12 @@
         "alwaysOnTop": true,
         "resizable": false,
         "skipTaskbar": true,
+        "transparent": true,
         "visible": false,
         "visibleOnAllWorkspaces": true
       }
     ],
+    "macOSPrivateApi": true,
     "security": {
       "csp": null
     }
