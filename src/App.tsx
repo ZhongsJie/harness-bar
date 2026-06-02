@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   Bot,
@@ -11,15 +12,10 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  codexSummary,
-  recentActivity as fallbackActivity,
-  weeklyUsage as fallbackWeeklyUsage,
-} from "./mocks";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityItem, DailyUsage, ProviderSummary, SessionSummary } from "./types";
 
-interface AppSummary {
+export interface AppSummary {
   provider: ProviderSummary;
   weeklyUsage: DailyUsage[];
   recentActivity: ActivityItem[];
@@ -53,6 +49,9 @@ const providerOptions = [
   },
 ];
 
+const USAGE_REFRESH_INTERVAL_MS = 60_000;
+const HOOK_REFRESH_DEBOUNCE_MS = 250;
+
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(1)}h`;
 }
@@ -65,6 +64,16 @@ function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return formatMinutes(seconds);
   return formatHours(seconds);
+}
+
+function formatResetLabel(resetAt: string | null, fallback: string): string {
+  if (!resetAt) return fallback;
+  return `Resets ${new Date(resetAt).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })}`;
 }
 
 function statusLabel(status: ProviderSummary["status"]): string {
@@ -80,47 +89,93 @@ function sessionStatusLabel(status: string): string {
   return "active";
 }
 
-function sessionTimeLabel(startedAt: string): string {
-  const started = new Date(startedAt);
-  const now = Date.now();
-  const diffMs = now - started.getTime();
-  const diffMin = Math.round(diffMs / 60000);
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffH = Math.round(diffMin / 60);
-  if (diffH < 24) return `${diffH}h ago`;
-  return `${Math.round(diffH / 24)}d ago`;
-}
-
 function sessionWorkspaceLabel(workspace: string | null): string {
   if (!workspace) return "unknown";
   const parts = workspace.split("/");
   return parts[parts.length - 1] || workspace;
 }
 
+function shortSessionLabel(sessionId: string): string {
+  return sessionId.slice(0, 8);
+}
+
 export function App() {
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
-  const [summary, setSummary] = useState<AppSummary>({
-    provider: codexSummary,
-    weeklyUsage: fallbackWeeklyUsage,
-    recentActivity: fallbackActivity,
-    sessionSummaries: [],
-  });
-
-  useEffect(() => {
+  const [isActivityExpanded, setIsActivityExpanded] = useState(false);
+  const [summary, setSummary] = useState<AppSummary | null>(null);
+  const [initialLoadFailed, setInitialLoadFailed] = useState(false);
+  const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hookRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPopoverVisible = useRef(false);
+  const hasLoadedSummary = useRef(false);
+  const refreshSummary = useCallback(() => {
     invoke<AppSummary>("get_app_summary")
-      .then(setSummary)
+      .then((nextSummary) => {
+        hasLoadedSummary.current = true;
+        setSummary(nextSummary);
+        setInitialLoadFailed(false);
+      })
       .catch(() => {
-        setSummary({
-          provider: codexSummary,
-          weeklyUsage: fallbackWeeklyUsage,
-          recentActivity: fallbackActivity,
-          sessionSummaries: [],
-        });
+        if (!hasLoadedSummary.current) {
+          setInitialLoadFailed(true);
+        }
       });
   }, []);
 
+  useEffect(() => {
+    refreshSummary();
+    const clearRefreshTimer = () => {
+      if (refreshTimer.current !== null) {
+        clearInterval(refreshTimer.current);
+        refreshTimer.current = null;
+      }
+    };
+    const clearHookRefreshTimer = () => {
+      if (hookRefreshTimer.current !== null) {
+        clearTimeout(hookRefreshTimer.current);
+        hookRefreshTimer.current = null;
+      }
+    };
+    const unlisten = listen<boolean>("harness-bar://popover-visibility", (event) => {
+      clearRefreshTimer();
+      clearHookRefreshTimer();
+      isPopoverVisible.current = event.payload;
+      if (event.payload) {
+        refreshSummary();
+        refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
+      }
+    });
+    const unlistenSummaryUpdated = listen("harness-bar://summary-updated", () => {
+      if (isPopoverVisible.current) {
+        clearHookRefreshTimer();
+        hookRefreshTimer.current = setTimeout(refreshSummary, HOOK_REFRESH_DEBOUNCE_MS);
+      }
+    });
+
+    return () => {
+      clearRefreshTimer();
+      clearHookRefreshTimer();
+      void unlisten.then((dispose) => dispose());
+      void unlistenSummaryUpdated.then((dispose) => dispose());
+    };
+  }, [refreshSummary]);
+
+  if (summary === null) {
+    return (
+      <main className="popover loadingPopover">
+        <p className="loadingMessage">
+          {initialLoadFailed ? "Unable to load usage" : "Loading usage..."}
+        </p>
+      </main>
+    );
+  }
+
   const { provider, weeklyUsage, recentActivity, sessionSummaries } = summary;
+  const liveSessionSummaries = sessionSummaries.filter(
+    (session) => session.status === "active" || session.status === "waiting",
+  );
+  const displayUsagePercent =
+    provider.usagePercent ?? provider.fiveHourUsagePercent;
 
   return (
     <main className="popover">
@@ -150,20 +205,29 @@ export function App() {
         <div>
           <h2>Agentic usage</h2>
           <p className="usageValue">
-            {provider.usagePercent ?? 0}% <span>used</span>
+            {displayUsagePercent}% <span>used</span>
           </p>
           <p className="muted">
             {formatHours(provider.fiveHourUsedSeconds)} / {formatHours(provider.fiveHourLimitSeconds)} this window
           </p>
           <p className="note">
-            <Info size={14} /> {provider.resetLabel}
+            <Info size={14} /> {formatResetLabel(provider.fiveHourResetAt, provider.resetLabel)}
           </p>
+          {provider.weeklyUsagePercent !== null && (
+            <p className="note weeklyNote">
+              Weekly usage <strong>{provider.weeklyUsagePercent}%</strong>
+              {provider.weeklyResetAt && (
+                <> &middot; {formatResetLabel(provider.weeklyResetAt, "")}</>
+              )}
+            </p>
+          )}
         </div>
         <div
+          aria-label="Agentic usage ring"
           className="ring"
-          style={{ "--percent": provider.fiveHourUsagePercent } as React.CSSProperties}
+          style={{ "--percent": displayUsagePercent } as React.CSSProperties}
         >
-          <span>{provider.fiveHourUsagePercent}%</span>
+          <span>{displayUsagePercent}%</span>
         </div>
       </section>
 
@@ -201,25 +265,28 @@ export function App() {
         </div>
       </section>
 
-      {sessionSummaries.length > 0 && (
+      {liveSessionSummaries.length > 0 && (
         <section className="sessionCard">
           <h2>Sessions</h2>
-          <div className="sessionList">
-            {sessionSummaries.map((session) => (
+          <div
+            className={`sessionList ${liveSessionSummaries.length > 2 ? "scrollable" : ""}`}
+            data-testid="session-list"
+          >
+            {liveSessionSummaries.map((session) => (
               <div className="sessionItem" key={session.sessionId}>
                 <span className={`sessionDot ${session.status}`} />
                 <span className="sessionWorkspace">
                   <Terminal size={12} />
                   {sessionWorkspaceLabel(session.workspace)}
                 </span>
+                <span className="activitySession">
+                  {shortSessionLabel(session.sessionId)}
+                </span>
                 <span className="sessionMeta">
                   {session.taskCount} tasks &middot; {formatDuration(session.activeSeconds)}
                 </span>
                 <span className={`sessionStatus ${session.status}`}>
                   {sessionStatusLabel(session.status)}
-                </span>
-                <span className="sessionTime">
-                  {sessionTimeLabel(session.startedAt)}
                 </span>
               </div>
             ))}
@@ -230,20 +297,28 @@ export function App() {
       <section className="activityCard">
         <div className="sectionTitle">
           <h2>Recent activity</h2>
-          <button>View all</button>
+          <button onClick={() => setIsActivityExpanded((expanded) => !expanded)}>
+            {isActivityExpanded ? "Collapse" : "View all"}
+          </button>
         </div>
-        {recentActivity.slice(0, 3).map((item) => (
-          <div className="activityItem" key={item.id}>
-            <span className={`activityIcon ${item.kind}`}>
-              {item.kind === "code" && <Code2 size={15} />}
-              {item.kind === "success" && <CheckCircle2 size={15} />}
-              {item.kind === "warning" && <AlertCircle size={15} />}
-              {item.kind === "review" && <FileText size={15} />}
-            </span>
-            <span>{item.title}</span>
-            <em>{item.occurredLabel}</em>
-          </div>
-        ))}
+        <div
+          className={`activityList ${isActivityExpanded ? "expanded" : ""}`}
+          data-testid="activity-list"
+        >
+          {(isActivityExpanded ? recentActivity : recentActivity.slice(0, 3)).map((item) => (
+            <div className="activityItem" key={item.id}>
+              <span className={`activityIcon ${item.kind}`}>
+                {item.kind === "code" && <Code2 size={15} />}
+                {item.kind === "success" && <CheckCircle2 size={15} />}
+                {item.kind === "warning" && <AlertCircle size={15} />}
+                {item.kind === "review" && <FileText size={15} />}
+              </span>
+              <span>{item.title}</span>
+              <span className="activitySession">{item.sessionLabel ?? "global"}</span>
+              <em>{item.occurredLabel}</em>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="footerCard">

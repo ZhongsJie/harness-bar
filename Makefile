@@ -3,12 +3,14 @@ SHELL := /bin/bash
 TAURI_MANIFEST := src-tauri/Cargo.toml
 TAURI_APP := target/release/bundle/macos/Harness Bar.app
 
-.PHONY: help install dev web-dev build release test frontend-test rust-test typecheck fmt-check clean open-release
+.PHONY: help install install-codex-hooks test-codex-hooks dev web-dev build release test frontend-test rust-test typecheck fmt-check clean open-release
 
 help:
 	@printf "Harness Bar development targets\n"
 	@printf "\n"
 	@printf "  make install       Install Node dependencies with package-lock.json\n"
+	@printf "  make install-codex-hooks Install Codex lifecycle hooks for session analytics\n"
+	@printf "  make test-codex-hooks Verify the Codex hook installer\n"
 	@printf "  make dev           Run the Tauri menu bar app in development mode\n"
 	@printf "  make web-dev       Run only the Vite frontend dev server\n"
 	@printf "  make build         Type-check and build the frontend\n"
@@ -24,6 +26,12 @@ help:
 install:
 	npm ci
 
+install-codex-hooks:
+	bash scripts/install-codex-hooks.sh
+
+test-codex-hooks:
+	bash scripts/test-install-codex-hooks.sh
+
 dev:
 	npm run tauri -- dev
 
@@ -33,10 +41,10 @@ web-dev:
 build:
 	npm run build
 
-release:
+release: install-codex-hooks
 	npm run tauri -- build
 
-test: frontend-test rust-test
+test: frontend-test rust-test test-codex-hooks
 
 frontend-test:
 	npm run test

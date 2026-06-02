@@ -22,6 +22,41 @@ pub struct InterventionNotification {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemNotification {
+    pub title: String,
+    pub body: String,
+}
+
+pub fn system_notification_from_event(event: &CodexHookEvent) -> Option<SystemNotification> {
+    if let Some(intervention) = intervention_from_event(event) {
+        return Some(SystemNotification {
+            title: intervention.title,
+            body: intervention.body,
+        });
+    }
+
+    match event.event_type {
+        CodexHookEventType::TaskCompleted
+            if event
+                .payload
+                .get("hook_event_name")
+                .and_then(serde_json::Value::as_str)
+                == Some("Stop") =>
+        {
+            Some(SystemNotification {
+                title: "Codex task completed".to_owned(),
+                body: "Codex completed the current response".to_owned(),
+            })
+        }
+        CodexHookEventType::TaskFailed => Some(SystemNotification {
+            title: "Codex task failed".to_owned(),
+            body: event_reason(event, "Codex task failed"),
+        }),
+        _ => None,
+    }
+}
+
 pub fn intervention_from_event(event: &CodexHookEvent) -> Option<InterventionNotification> {
     if !matches!(
         event.event_type,
@@ -30,14 +65,12 @@ pub fn intervention_from_event(event: &CodexHookEvent) -> Option<InterventionNot
         return None;
     }
 
-    let reason = event
-        .payload
-        .get("reason")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("Terminal task is waiting for input")
-        .to_owned();
+    let reason = event_reason(event, "Terminal task is waiting for input");
 
-    let mut actions = vec![NotificationAction::OpenTerminal, NotificationAction::Dismiss];
+    let mut actions = vec![
+        NotificationAction::OpenTerminal,
+        NotificationAction::Dismiss,
+    ];
     if event
         .payload
         .get("approval_token")
@@ -57,4 +90,13 @@ pub fn intervention_from_event(event: &CodexHookEvent) -> Option<InterventionNot
         actions,
         created_at: event.occurred_at,
     })
+}
+
+fn event_reason(event: &CodexHookEvent, fallback: &str) -> String {
+    event
+        .payload
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(fallback)
+        .to_owned()
 }

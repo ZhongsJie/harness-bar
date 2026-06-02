@@ -8,9 +8,12 @@ export interface ProviderSummary {
   usagePercent: number | null;
   usageSource: UsageSource;
   resetLabel: string;
+  fiveHourResetAt: string | null;
   fiveHourUsedSeconds: number;
   fiveHourLimitSeconds: number;
   fiveHourUsagePercent: number;
+  weeklyUsagePercent: number | null;
+  weeklyResetAt: string | null;
   weeklyUsedSeconds: number;
   currentSessionSeconds: number;
   sessionCountThisWeek: number;
@@ -34,6 +37,7 @@ export interface ActivityItem {
   title: string;
   kind: "code" | "success" | "warning" | "review";
   occurredLabel: string;
+  sessionLabel: string | null;
 }
 
 export interface SessionSummary {

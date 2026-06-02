@@ -1,20 +1,23 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { App } from "./App";
+import { App, type AppSummary } from "./App";
 
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async () => ({
+const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpdatedHandlers } = vi.hoisted(() => {
+  const summaryResponse: AppSummary = {
     provider: {
       id: "codex",
       name: "Codex",
       status: "waiting",
       usagePercent: 68,
       usageSource: "status",
-      resetLabel: "Resets in 2d 14h",
+      resetLabel: "UTC fallback should not render",
+      fiveHourResetAt: "2026-06-01T02:32:00Z",
       fiveHourUsedSeconds: 7200,
       fiveHourLimitSeconds: 18000,
       fiveHourUsagePercent: 40,
+      weeklyUsagePercent: 43,
+      weeklyResetAt: "2026-06-08T02:32:00Z",
       weeklyUsedSeconds: 36000,
       currentSessionSeconds: 1200,
       sessionCountThisWeek: 5,
@@ -29,11 +32,59 @@ vi.mock("@tauri-apps/api/core", () => ({
     weeklyUsage: [],
     recentActivity: [],
     sessionSummaries: [],
-  })),
+  };
+  const visibilityHandlers: Array<(event: { payload: boolean }) => void> = [];
+  const summaryUpdatedHandlers: Array<(event: { payload: boolean }) => void> = [];
+  return {
+    summaryResponse,
+    visibilityHandlers,
+    summaryUpdatedHandlers,
+    invokeMock: vi.fn(async () => summaryResponse),
+    listenMock: vi.fn(async (event: string, handler: (event: { payload: boolean }) => void) => {
+      if (event === "harness-bar://popover-visibility") {
+        visibilityHandlers.push(handler);
+      } else if (event === "harness-bar://summary-updated") {
+        summaryUpdatedHandlers.push(handler);
+      }
+      return vi.fn();
+    }),
+  };
+});
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: listenMock,
 }));
 
 afterEach(() => {
   cleanup();
+  visibilityHandlers.length = 0;
+  summaryUpdatedHandlers.length = 0;
+  invokeMock.mockReset();
+  invokeMock.mockResolvedValue(summaryResponse);
+  listenMock.mockClear();
+  vi.useRealTimers();
+});
+
+test("shows loading state instead of mock usage before the first summary arrives", () => {
+  invokeMock.mockImplementationOnce(() => new Promise(() => {}));
+
+  render(<App />);
+
+  expect(screen.getByText("Loading usage...")).toBeInTheDocument();
+  expect(screen.queryByText("68%")).not.toBeInTheDocument();
+});
+
+test("shows load error when the first summary request fails", async () => {
+  invokeMock.mockRejectedValueOnce(new Error("offline"));
+
+  render(<App />);
+
+  expect(await screen.findByText("Unable to load usage")).toBeInTheDocument();
+  expect(screen.queryByText("68%")).not.toBeInTheDocument();
 });
 
 test("renders waiting badge from app summary command", async () => {
@@ -43,13 +94,215 @@ test("renders waiting badge from app summary command", async () => {
   expect(screen.getByText("Codex")).toBeInTheDocument();
 });
 
+test("uses status usage percent for the usage ring", async () => {
+  render(<App />);
+
+  const ring = await screen.findByLabelText("Agentic usage ring");
+
+  expect(ring).toHaveStyle({ "--percent": "68" });
+  expect(ring).toHaveTextContent("68%");
+});
+
+test("renders local reset times and weekly quota usage", async () => {
+  render(<App />);
+
+  const fiveHourReset = new Date("2026-06-01T02:32:00Z").toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const weeklyReset = new Date("2026-06-08T02:32:00Z").toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  expect(await screen.findByText(`Resets ${fiveHourReset}`)).toBeInTheDocument();
+  const weeklyNote = screen.getByText((_, element) =>
+    element?.classList.contains("weeklyNote") === true,
+  );
+  expect(weeklyNote).toHaveTextContent(`Weekly usage 43% · Resets ${weeklyReset}`);
+  expect(screen.getByText("43%", { selector: ".weeklyNote strong" })).toBeInTheDocument();
+  expect(screen.queryByText("UTC fallback should not render")).not.toBeInTheDocument();
+});
+
 test("opens provider modal and shows codex configured", async () => {
   render(<App />);
 
-  fireEvent.click(screen.getByLabelText("Add provider"));
+  fireEvent.click(await screen.findByLabelText("Add provider"));
 
   expect(await screen.findByRole("dialog", { name: "Add provider" })).toBeInTheDocument();
   expect(screen.getByText("AI coding agent by OpenAI")).toBeInTheDocument();
   expect(screen.getByText("Configured")).toBeInTheDocument();
   expect(screen.getAllByText("Coming soon").length).toBeGreaterThan(0);
+});
+
+test("refreshes immediately on show and every minute while visible", async () => {
+  vi.useFakeTimers();
+  render(<App />);
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(1);
+  expect(visibilityHandlers).toHaveLength(1);
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    vi.advanceTimersByTime(60_000);
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(3);
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: false });
+    vi.advanceTimersByTime(60_000);
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(3);
+});
+
+test("keeps the previous summary when a refresh fails", async () => {
+  invokeMock.mockResolvedValueOnce(summaryResponse).mockRejectedValueOnce(new Error("offline"));
+  render(<App />);
+
+  expect(await screen.findByText("Waiting for input")).toBeInTheDocument();
+  await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+  });
+
+  expect(screen.getByText("Waiting for input")).toBeInTheDocument();
+});
+
+test("refreshes visible popover when a hook updates the summary", async () => {
+  vi.useFakeTimers();
+  render(<App />);
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(1);
+  expect(visibilityHandlers).toHaveLength(1);
+  expect(summaryUpdatedHandlers).toHaveLength(1);
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+    summaryUpdatedHandlers[0]({ payload: true });
+    summaryUpdatedHandlers[0]({ payload: true });
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    vi.advanceTimersByTime(250);
+  });
+  expect(invokeMock).toHaveBeenCalledTimes(3);
+});
+
+test("expands recent activity into a scrollable list and collapses it again", async () => {
+  invokeMock.mockResolvedValueOnce({
+    ...summaryResponse,
+    recentActivity: [
+      { id: "a1", title: "Activity one", kind: "code", occurredLabel: "1m ago", sessionLabel: "019e6df4" },
+      { id: "a2", title: "Activity two", kind: "success", occurredLabel: "2m ago", sessionLabel: "019e6df4" },
+      { id: "a3", title: "Activity three", kind: "warning", occurredLabel: "3m ago", sessionLabel: "019e6df4" },
+      { id: "a4", title: "Activity four", kind: "review", occurredLabel: "4m ago", sessionLabel: "019e6df4" },
+      { id: "a5", title: "Activity five", kind: "code", occurredLabel: "5m ago", sessionLabel: "019e6df4" },
+      { id: "a6", title: "Activity six", kind: "success", occurredLabel: "6m ago", sessionLabel: null },
+    ],
+  });
+  render(<App />);
+
+  expect(await screen.findByText("Activity three")).toBeInTheDocument();
+  expect(screen.queryByText("Activity four")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "View all" }));
+
+  expect(screen.getByText("Activity four")).toBeInTheDocument();
+  expect(screen.getByText("Activity five")).toBeInTheDocument();
+  expect(screen.getByText("Activity six")).toBeInTheDocument();
+  expect(screen.getAllByText("019e6df4")).toHaveLength(5);
+  expect(screen.getByText("global")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Collapse" })).toBeInTheDocument();
+  expect(screen.getByTestId("activity-list")).toHaveClass("expanded");
+
+  fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+
+  expect(screen.queryByText("Activity four")).not.toBeInTheDocument();
+});
+
+test("shows active and waiting sessions with short ids in a two-row scrollable list", async () => {
+  invokeMock.mockResolvedValueOnce({
+    ...summaryResponse,
+    sessionSummaries: [
+      {
+        sessionId: "019e6df4-25f0-77c3-9de1-42a1a4d1bad9",
+        workspace: "/tmp/alpha",
+        startedAt: "2026-06-01T02:32:00Z",
+        endedAt: null,
+        activeSeconds: 120,
+        taskCount: 1,
+        status: "active",
+        hasIntervention: false,
+      },
+      {
+        sessionId: "8dc8b75a-0183-4edf-8227-df6b1878a1af",
+        workspace: "/tmp/beta",
+        startedAt: "2026-06-01T02:33:00Z",
+        endedAt: null,
+        activeSeconds: 180,
+        taskCount: 2,
+        status: "active",
+        hasIntervention: false,
+      },
+      {
+        sessionId: "59ab1337-f408-48ec-b66e-887ab297ac39",
+        workspace: "/tmp/gamma",
+        startedAt: "2026-06-01T02:34:00Z",
+        endedAt: null,
+        activeSeconds: 240,
+        taskCount: 3,
+        status: "active",
+        hasIntervention: false,
+      },
+      {
+        sessionId: "ended-session",
+        workspace: "/tmp/ended",
+        startedAt: "2026-06-01T02:30:00Z",
+        endedAt: "2026-06-01T02:31:00Z",
+        activeSeconds: 60,
+        taskCount: 1,
+        status: "ended",
+        hasIntervention: false,
+      },
+      {
+        sessionId: "waiting-session",
+        workspace: "/tmp/waiting",
+        startedAt: "2026-06-01T02:35:00Z",
+        endedAt: null,
+        activeSeconds: 60,
+        taskCount: 1,
+        status: "waiting",
+        hasIntervention: true,
+      },
+    ],
+  });
+
+  render(<App />);
+
+  expect(await screen.findByText("alpha")).toBeInTheDocument();
+  expect(screen.getByText("beta")).toBeInTheDocument();
+  expect(screen.getByText("gamma")).toBeInTheDocument();
+  expect(screen.queryByText("ended")).not.toBeInTheDocument();
+  expect(screen.getByText("waiting")).toBeInTheDocument();
+  expect(screen.getByText("needs input")).toBeInTheDocument();
+  expect(screen.getByText("019e6df4")).toBeInTheDocument();
+  expect(screen.getByText("8dc8b75a")).toBeInTheDocument();
+  expect(screen.getByText("59ab1337")).toBeInTheDocument();
+  expect(screen.getByTestId("session-list")).toHaveClass("scrollable");
 });

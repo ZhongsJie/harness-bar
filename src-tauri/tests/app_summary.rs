@@ -1,6 +1,11 @@
 use chrono::{TimeZone, Utc};
-use harness_bar::commands::build_app_summary_from_storage;
+use harness_bar::commands::{
+    build_app_summary_from_storage, build_app_summary_from_storage_and_cli_usage,
+};
 use harness_bar::providers::codex::parse_codex_hook_event;
+use harness_bar::providers::codex_usage::{
+    CodexCliUsageSnapshot, CodexCreditsSnapshot, CodexRateLimitWindow,
+};
 use harness_bar::storage::Storage;
 
 #[tokio::test]
@@ -123,6 +128,154 @@ async fn status_snapshot_supplies_official_labels_and_usage_percent() {
     assert_eq!(summary.provider.model_label, "GPT-5.1-Codex");
     assert_eq!(summary.provider.credits_label, "available");
     assert_eq!(summary.provider.reset_label, "Resets in 2d 14h");
+}
+
+#[tokio::test]
+async fn status_snapshot_reads_nested_payload_text_from_hook_adapter() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    record_event(
+        &storage,
+        serde_json::json!({
+            "event_id": "status-nested",
+            "event_type": "status.snapshot",
+            "occurred_at": "2026-05-29T08:05:00Z",
+            "session_id": "session-1",
+            "payload": {
+                "hook_event_name": "PostToolUse",
+                "tool_name": "status",
+                "raw_text": "Plan: ChatGPT Pro\nModel: GPT-5.1-Codex\nAgentic usage: 41% used\nResets in 1h\nCredits: limited"
+            }
+        }),
+    )
+    .await;
+
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let summary = build_app_summary_from_storage(&storage, now)
+        .await
+        .expect("summary builds");
+
+    assert_eq!(summary.provider.usage_percent, Some(41.0));
+    assert_eq!(summary.provider.usage_source, "status");
+    assert_eq!(summary.provider.plan_label, "ChatGPT Pro");
+    assert_eq!(summary.provider.credits_label, "limited");
+    assert_eq!(summary.provider.reset_label, "Resets in 1h");
+}
+
+#[tokio::test]
+async fn cli_rpc_usage_overrides_empty_local_usage() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let cli_usage = CodexCliUsageSnapshot {
+        primary: Some(CodexRateLimitWindow {
+            used_percent: 12.0,
+            window_duration_mins: Some(300),
+            resets_at: Some(1_766_948_068),
+        }),
+        secondary: Some(CodexRateLimitWindow {
+            used_percent: 43.0,
+            window_duration_mins: Some(10_080),
+            resets_at: Some(1_767_407_914),
+        }),
+        credits: Some(CodexCreditsSnapshot {
+            has_credits: true,
+            unlimited: false,
+            balance: Some("7".to_owned()),
+        }),
+        plan_type: None,
+        account_email: Some("stub@example.com".to_owned()),
+        account_plan_type: Some("pro".to_owned()),
+    };
+
+    let summary = build_app_summary_from_storage_and_cli_usage(&storage, now, Some(&cli_usage))
+        .await
+        .expect("summary builds");
+
+    assert_eq!(summary.provider.usage_percent, Some(12.0));
+    assert_eq!(summary.provider.usage_source, "official");
+    assert_eq!(summary.provider.five_hour_usage_percent, 12.0);
+    assert_eq!(summary.provider.five_hour_used_seconds, 2_160);
+    assert_eq!(
+        summary.provider.five_hour_reset_at.as_deref(),
+        Some("2025-12-28T18:54:28+00:00")
+    );
+    assert_eq!(summary.provider.weekly_usage_percent, Some(43.0));
+    assert_eq!(
+        summary.provider.weekly_reset_at.as_deref(),
+        Some("2026-01-03T02:38:34+00:00")
+    );
+    assert_eq!(summary.provider.plan_label, "pro");
+    assert_eq!(summary.provider.credits_label, "7");
+}
+
+#[tokio::test]
+async fn recent_activity_returns_multiple_events_with_short_session_labels() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    for index in 0..6 {
+        record_event(
+            &storage,
+            serde_json::json!({
+                "event_id": format!("evt-{index}"),
+                "event_type": "task.started",
+                "occurred_at": format!("2026-05-29T08:0{index}:00Z"),
+                "session_id": "019e6df4-25f0-77c3-9de1-42a1a4d1bad9",
+                "task_id": format!("task-{index}")
+            }),
+        )
+        .await;
+    }
+
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let summary = build_app_summary_from_storage(&storage, now)
+        .await
+        .expect("summary builds");
+
+    assert_eq!(summary.recent_activity.len(), 6);
+    assert_eq!(
+        summary.recent_activity[0].session_label.as_deref(),
+        Some("019e6df4")
+    );
+}
+
+#[tokio::test]
+async fn session_summaries_include_only_recent_unclosed_sessions() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    for raw in [
+        serde_json::json!({
+            "event_id": "recent-active",
+            "event_type": "task.started",
+            "occurred_at": "2026-05-29T08:50:00Z",
+            "session_id": "recent-active"
+        }),
+        serde_json::json!({
+            "event_id": "recent-waiting",
+            "event_type": "permission.waiting",
+            "occurred_at": "2026-05-29T08:45:00Z",
+            "session_id": "recent-waiting"
+        }),
+        serde_json::json!({
+            "event_id": "stale-active",
+            "event_type": "task.started",
+            "occurred_at": "2026-05-29T08:00:00Z",
+            "session_id": "stale-active"
+        }),
+    ] {
+        record_event(&storage, raw).await;
+    }
+
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let summary = build_app_summary_from_storage(&storage, now)
+        .await
+        .expect("summary builds");
+
+    assert_eq!(summary.session_summaries.len(), 2);
+    assert!(summary
+        .session_summaries
+        .iter()
+        .any(|session| session.session_id == "recent-active"));
+    assert!(summary
+        .session_summaries
+        .iter()
+        .any(|session| session.session_id == "recent-waiting"));
 }
 
 async fn record_event(storage: &Storage, raw: serde_json::Value) {

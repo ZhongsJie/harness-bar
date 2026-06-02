@@ -125,7 +125,11 @@ pub fn parse_codex_status_snapshot(raw_text: &str) -> ParsedCodexStatusSnapshot 
         raw_text: raw_text.to_owned(),
     };
 
-    for line in raw_text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for line in raw_text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
         if let Some(value) = line.strip_prefix("Plan:") {
             snapshot.plan = Some(value.trim().to_owned());
         } else if let Some(value) = line.strip_prefix("Model:") {

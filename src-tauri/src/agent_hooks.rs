@@ -1,5 +1,6 @@
 use crate::models::{CodexHookEvent, CodexHookEventType};
 use crate::providers::codex::parse_codex_hook_event;
+use crate::providers::codex::parse_codex_status_snapshot;
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -107,7 +108,7 @@ fn parse_official_codex_hook(raw: &Value) -> Result<AgentHookEvent> {
         .get("hook_event_name")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("Codex hook payload is missing hook_event_name"))?;
-    let event_kind = official_codex_event_kind(hook_event_name)?;
+    let event_kind = official_codex_event_kind_from_payload(hook_event_name, raw)?;
     let occurred_at = parse_occurred_at(raw)?;
     let session_id = string_field(raw, "session_id");
     let task_id = string_field(raw, "turn_id")
@@ -156,10 +157,51 @@ fn official_codex_event_kind(hook_event_name: &str) -> Result<AgentHookEventKind
         "PostToolUse" => AgentHookEventKind::TaskCompleted,
         "PreCompact" => AgentHookEventKind::CompactionStarted,
         "PostCompact" => AgentHookEventKind::CompactionCompleted,
-        "Stop" => AgentHookEventKind::SessionEnded,
+        "Stop" => AgentHookEventKind::TaskCompleted,
         "SubagentStart" => AgentHookEventKind::TaskStarted,
         "SubagentStop" => AgentHookEventKind::TaskCompleted,
         other => return Err(anyhow!("unsupported Codex hook event name: {other}")),
+    })
+}
+
+fn official_codex_event_kind_from_payload(
+    hook_event_name: &str,
+    raw: &Value,
+) -> Result<AgentHookEventKind> {
+    if hook_event_name == "PostToolUse" && looks_like_status_snapshot(raw) {
+        return Ok(AgentHookEventKind::StatusSnapshot);
+    }
+
+    official_codex_event_kind(hook_event_name)
+}
+
+fn looks_like_status_snapshot(raw: &Value) -> bool {
+    string_field(raw, "tool_name")
+        .map(|tool_name| tool_name.eq_ignore_ascii_case("status") || tool_name == "/status")
+        .unwrap_or(false)
+        || status_text_from_value(raw)
+            .map(parse_codex_status_snapshot)
+            .map(|snapshot| {
+                snapshot.usage_percent.is_some()
+                    || snapshot.plan.is_some()
+                    || snapshot.model.is_some()
+                    || snapshot.limit_label.is_some()
+                    || snapshot.reset_label.is_some()
+            })
+            .unwrap_or(false)
+}
+
+fn status_text_from_value(value: &Value) -> Option<&str> {
+    [
+        "raw_text", "status", "text", "snapshot", "content", "output",
+    ]
+    .iter()
+    .find_map(|key| value.get(*key).and_then(Value::as_str))
+    .or_else(|| {
+        ["payload", "tool_response", "response", "result"]
+            .iter()
+            .filter_map(|key| value.get(*key))
+            .find_map(status_text_from_value)
     })
 }
 
@@ -170,7 +212,7 @@ fn official_reason(raw: &Value, hook_event_name: &str) -> Option<String> {
             "PermissionRequest" => string_field(raw, "tool_name")
                 .map(|tool| format!("Codex is waiting for permission to run {tool}")),
             "UserPromptSubmit" => Some("Codex received a new user prompt".to_owned()),
-            "Stop" => Some("Codex session ended".to_owned()),
+            "Stop" => Some("Codex completed a response".to_owned()),
             _ => None,
         })
 }

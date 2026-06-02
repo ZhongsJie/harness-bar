@@ -21,15 +21,18 @@ pub fn run() {
             ))?;
             let hook_storage = storage.clone();
             let hook_app = app.handle().clone();
+            let hook_listener = tauri::async_runtime::block_on(hook_server::bind_hook_listener(
+                hook_server::default_hook_addr(),
+            ))?;
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = hook_server::serve_hooks(
+                if let Err(error) = hook_server::serve_hooks_with_listener(
                     hook_storage,
-                    hook_server::default_hook_addr(),
+                    hook_listener,
                     Some(hook_app),
                 )
                 .await
                 {
-                    eprintln!("failed to start Codex hook server: {error}");
+                    eprintln!("Codex hook server stopped: {error}");
                 }
             });
             app.manage(commands::AppState { storage });

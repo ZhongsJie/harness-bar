@@ -2,7 +2,9 @@ use harness_bar::hook_server::{
     default_hook_addr, ingest_codex_hook, ingest_provider_hook, DEFAULT_HOOK_PORT,
 };
 use harness_bar::models::CodexHookEventType;
-use harness_bar::notifications::{intervention_from_event, NotificationAction};
+use harness_bar::notifications::{
+    intervention_from_event, system_notification_from_event, NotificationAction,
+};
 use harness_bar::providers::codex::parse_codex_hook_event;
 use harness_bar::storage::Storage;
 
@@ -235,7 +237,7 @@ async fn ingest_official_codex_user_prompt_as_task_started() {
 }
 
 #[tokio::test]
-async fn ingest_official_codex_stop_as_session_ended() {
+async fn ingest_official_codex_stop_as_task_completed() {
     let storage = Storage::in_memory().await.expect("storage opens");
     let raw = serde_json::json!({
         "session_id": "session-official",
@@ -253,8 +255,52 @@ async fn ingest_official_codex_stop_as_session_ended() {
         .await
         .expect("official hook ingests");
 
-    assert_eq!(event.event_type, CodexHookEventType::SessionEnded);
+    assert_eq!(event.event_type, CodexHookEventType::TaskCompleted);
     assert_eq!(event.session_id.as_deref(), Some("session-official"));
+    let notification = system_notification_from_event(&event).expect("completion notification");
+    assert_eq!(notification.title, "Codex task completed");
+}
+
+#[tokio::test]
+async fn ingest_official_post_tool_use_does_not_notify_task_completion() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-official",
+        "turn_id": "turn-4",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "PostToolUse",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": { "cmd": "cargo test" },
+        "tool_response": { "output": "ok" },
+        "tool_use_id": "tool-1"
+    });
+
+    let event = ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    assert_eq!(event.event_type, CodexHookEventType::TaskCompleted);
+    assert!(system_notification_from_event(&event).is_none());
+}
+
+#[test]
+fn task_failure_creates_system_notification() {
+    let raw = serde_json::json!({
+        "event_id": "evt-failed",
+        "event_type": "task.failed",
+        "occurred_at": "2026-05-28T09:00:00Z",
+        "session_id": "session-1",
+        "reason": "Tests failed"
+    });
+    let event = parse_codex_hook_event(&raw).expect("event parses");
+
+    let notification = system_notification_from_event(&event).expect("failure notification");
+
+    assert_eq!(notification.title, "Codex task failed");
+    assert_eq!(notification.body, "Tests failed");
 }
 
 #[tokio::test]
@@ -276,6 +322,41 @@ async fn ingest_official_codex_post_compact_as_compaction_completed() {
 
     assert_eq!(event.event_type, CodexHookEventType::CompactionCompleted);
     assert_eq!(event.task_id.as_deref(), Some("turn-4"));
+}
+
+#[tokio::test]
+async fn ingest_official_codex_post_tool_use_status_as_status_snapshot() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-official",
+        "turn_id": "turn-status",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "PostToolUse",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "tool_name": "status",
+        "tool_input": {},
+        "tool_response": {
+            "raw_text": "Plan: ChatGPT Plus\nModel: GPT-5.1-Codex\nAgentic usage: 57% used\nResets in 4h\nCredits: available"
+        },
+        "tool_use_id": "tool-status"
+    });
+
+    let event = ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    assert_eq!(event.event_type, CodexHookEventType::StatusSnapshot);
+    assert_eq!(event.task_id.as_deref(), Some("turn-status"));
+    assert_eq!(
+        event
+            .payload
+            .get("tool_response")
+            .and_then(|response| response.get("raw_text"))
+            .and_then(serde_json::Value::as_str),
+        Some("Plan: ChatGPT Plus\nModel: GPT-5.1-Codex\nAgentic usage: 57% used\nResets in 4h\nCredits: available")
+    );
 }
 
 #[tokio::test]

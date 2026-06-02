@@ -43,6 +43,22 @@ npm run tauri dev
 
 The app is configured as a macOS menu bar utility. It starts without a Dock-facing window, shows a template icon in the top menu bar, opens the popover when that icon is clicked, and hides the popover when it loses focus or receives a close request.
 
+Install Codex lifecycle hooks for session, task, and intervention analytics:
+
+```bash
+make install-codex-hooks
+```
+
+Then start a new Codex process and use `/hooks` in the Codex TUI to review and enable the Harness Bar command hooks. Harness Bar must be running while Codex sessions are active. The hook forwarder does not interrupt Codex when delivery fails, but writes diagnostics to `${TMPDIR:-/tmp}/harness-bar-codex-hook.log`. Historical sessions are not backfilled.
+
+Build the release app and install the current Codex hook forwarder:
+
+```bash
+make release
+```
+
+Harness Bar binds its local hook endpoint during app startup. If another development or release instance already owns `127.0.0.1:17382`, the new instance exits instead of opening with stale session data.
+
 ## Verification
 
 Run frontend tests:
@@ -124,4 +140,4 @@ Example intervention:
 }
 ```
 
-Intervention events should show as user-action notifications and increment weekly intervention metrics.
+Intervention events should show as user-action notifications and increment weekly intervention metrics. System notifications are also emitted when Codex finishes a response (`Stop`) or records a task failure. Regular `PostToolUse` events do not emit completion notifications.

@@ -34,7 +34,7 @@ Official Codex events map into local event kinds as follows:
 - `UserPromptSubmit` -> `task.started`
 - `PermissionRequest` -> `permission.waiting`
 - `PreToolUse` -> `task.started`
-- `PostToolUse` -> `task.completed`
+- `PostToolUse` -> `status.snapshot` when the payload is a `/status` result, otherwise `task.completed`
 - `PreCompact` -> `compaction.started`
 - `PostCompact` -> `compaction.completed`
 - `Stop` -> `session.ended`

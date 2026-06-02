@@ -1,14 +1,15 @@
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    ActivationPolicy, App, AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, WebviewWindow,
-    Window, WindowEvent, Wry,
+    ActivationPolicy, App, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect,
+    WebviewWindow, Window, WindowEvent, Wry,
 };
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const MENU_SHOW: &str = "show";
 const MENU_QUIT: &str = "quit";
 const POPOVER_TOP_GAP: f64 = 6.0;
+const POPOVER_VISIBILITY_EVENT: &str = "harness-bar://popover-visibility";
 
 pub fn configure(app: &mut App) -> tauri::Result<()> {
     app.set_activation_policy(ActivationPolicy::Accessory);
@@ -55,10 +56,10 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW_LABEL => {
             api.prevent_close();
-            let _ = window.hide();
+            hide_window(window);
         }
         WindowEvent::Focused(false) if window.label() == MAIN_WINDOW_LABEL => {
-            let _ = window.hide();
+            hide_window(window);
         }
         _ => {}
     }
@@ -79,7 +80,7 @@ fn toggle_popover(app: &AppHandle<Wry>, tray_rect: Rect) {
     };
 
     if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
+        hide_webview_window(&window);
     } else {
         show_window_at_tray_rect(&window, tray_rect);
     }
@@ -95,6 +96,7 @@ fn show_popover(app: &AppHandle<Wry>, tray_rect: Option<Rect>) {
     } else {
         let _ = window.show();
         let _ = window.set_focus();
+        let _ = window.emit(POPOVER_VISIBILITY_EVENT, true);
     }
 }
 
@@ -107,6 +109,17 @@ fn show_window_at_tray_rect(window: &WebviewWindow, tray_rect: Rect) {
     let _ = window.set_position(position);
     let _ = window.show();
     let _ = window.set_focus();
+    let _ = window.emit(POPOVER_VISIBILITY_EVENT, true);
+}
+
+fn hide_window(window: &Window) {
+    let _ = window.hide();
+    let _ = window.emit(POPOVER_VISIBILITY_EVENT, false);
+}
+
+fn hide_webview_window(window: &WebviewWindow) {
+    let _ = window.hide();
+    let _ = window.emit(POPOVER_VISIBILITY_EVENT, false);
 }
 
 pub fn popover_position_for_tray_rect(

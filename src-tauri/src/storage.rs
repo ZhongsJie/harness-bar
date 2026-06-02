@@ -21,6 +21,7 @@ pub struct StoredCodexSession {
     pub status: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    pub latest_event_at: DateTime<Utc>,
     pub task_count: i64,
     pub intervention_count: i64,
     pub latest_status_snapshot_id: Option<String>,
@@ -91,7 +92,8 @@ impl Storage {
                 active_duration_seconds INTEGER NOT NULL DEFAULT 0,
                 task_count INTEGER NOT NULL DEFAULT 0,
                 intervention_count INTEGER NOT NULL DEFAULT 0,
-                latest_status_snapshot_id TEXT
+                latest_status_snapshot_id TEXT,
+                latest_event_at TEXT
             );
             CREATE TABLE IF NOT EXISTS codex_events (
                 event_id TEXT PRIMARY KEY,
@@ -105,6 +107,60 @@ impl Storage {
             CREATE INDEX IF NOT EXISTS idx_codex_events_provider_time ON codex_events(provider_id, occurred_at);
             CREATE INDEX IF NOT EXISTS idx_codex_events_session ON codex_events(session_id);
             "#
+        )
+        .execute(&self.pool)
+        .await?;
+        let columns = sqlx::query("PRAGMA table_info(codex_sessions)")
+            .fetch_all(&self.pool)
+            .await?;
+        if !columns
+            .iter()
+            .filter_map(|row| row.try_get::<String, _>("name").ok())
+            .any(|name| name == "latest_event_at")
+        {
+            sqlx::query("ALTER TABLE codex_sessions ADD COLUMN latest_event_at TEXT")
+                .execute(&self.pool)
+                .await?;
+        }
+        sqlx::query(
+            r#"
+            UPDATE codex_sessions
+            SET ended_at = NULL, status = 'active'
+            WHERE EXISTS (
+                SELECT 1
+                FROM codex_events
+                WHERE codex_events.session_id = codex_sessions.session_id
+                  AND codex_events.event_type = 'session.ended'
+                  AND json_extract(codex_events.payload, '$.hook_event_name') = 'Stop'
+                  AND codex_events.occurred_at = codex_sessions.ended_at
+            )
+            "#,
+        )
+        .execute(&self.pool)
+        .await?;
+        sqlx::query(
+            r#"
+            UPDATE codex_events
+            SET event_type = 'task.completed'
+            WHERE event_type = 'session.ended'
+              AND json_extract(payload, '$.hook_event_name') = 'Stop'
+            "#,
+        )
+        .execute(&self.pool)
+        .await?;
+        sqlx::query(
+            r#"
+            UPDATE codex_sessions
+            SET latest_event_at = COALESCE(
+                (
+                    SELECT MAX(codex_events.occurred_at)
+                    FROM codex_events
+                    WHERE codex_events.session_id = codex_sessions.session_id
+                ),
+                started_at
+            )
+            WHERE latest_event_at IS NULL
+            "#,
         )
         .execute(&self.pool)
         .await?;
@@ -139,26 +195,53 @@ impl Storage {
             return Ok(());
         };
 
-        if event.event_type == CodexHookEventType::SessionStarted {
+        sqlx::query(
+            r#"
+            INSERT OR IGNORE INTO codex_sessions
+            (session_id, provider_id, started_at, workspace_path, terminal_hint, model, status, latest_event_at)
+            VALUES (?, 'codex', ?, ?, ?, ?, 'active', ?)
+            "#,
+        )
+        .bind(session_id)
+        .bind(event.occurred_at.to_rfc3339())
+        .bind(
+            event
+                .workspace_path
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string()),
+        )
+        .bind(&event.terminal_hint)
+        .bind(&event.model)
+        .bind(event.occurred_at.to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+
+        if event.event_type == CodexHookEventType::SessionEnded {
             sqlx::query(
-                r#"
-                INSERT OR IGNORE INTO codex_sessions
-                (session_id, provider_id, started_at, workspace_path, terminal_hint, model, status)
-                VALUES (?, 'codex', ?, ?, ?, ?, 'active')
-                "#,
+                "UPDATE codex_sessions SET ended_at = ?, latest_event_at = ?, status = 'ended' WHERE session_id = ?",
             )
-            .bind(session_id)
             .bind(event.occurred_at.to_rfc3339())
-            .bind(
-                event
-                    .workspace_path
-                    .as_ref()
-                    .map(|path| path.to_string_lossy().to_string()),
-            )
-            .bind(&event.terminal_hint)
-            .bind(&event.model)
+            .bind(event.occurred_at.to_rfc3339())
+            .bind(session_id)
             .execute(&self.pool)
             .await?;
+        } else {
+            let status = if matches!(
+                event.event_type,
+                CodexHookEventType::PermissionWaiting | CodexHookEventType::InputWaiting
+            ) {
+                "waiting"
+            } else {
+                "active"
+            };
+            sqlx::query(
+                "UPDATE codex_sessions SET ended_at = NULL, latest_event_at = ?, status = ? WHERE session_id = ?",
+            )
+                .bind(event.occurred_at.to_rfc3339())
+                .bind(status)
+                .bind(session_id)
+                .execute(&self.pool)
+                .await?;
         }
 
         if event.event_type == CodexHookEventType::TaskStarted {
@@ -175,18 +258,8 @@ impl Storage {
             CodexHookEventType::PermissionWaiting | CodexHookEventType::InputWaiting
         ) {
             sqlx::query(
-                "UPDATE codex_sessions SET intervention_count = intervention_count + 1, status = 'waiting' WHERE session_id = ?",
+                "UPDATE codex_sessions SET intervention_count = intervention_count + 1 WHERE session_id = ?",
             )
-            .bind(session_id)
-            .execute(&self.pool)
-            .await?;
-        }
-
-        if event.event_type == CodexHookEventType::SessionEnded {
-            sqlx::query(
-                "UPDATE codex_sessions SET ended_at = ?, status = 'ended' WHERE session_id = ?",
-            )
-            .bind(event.occurred_at.to_rfc3339())
             .bind(session_id)
             .execute(&self.pool)
             .await?;
@@ -208,7 +281,7 @@ impl Storage {
     pub async fn get_codex_session(&self, session_id: &str) -> Result<Option<StoredCodexSession>> {
         let row = sqlx::query(
             r#"
-            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, task_count, intervention_count, latest_status_snapshot_id
+            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, latest_event_at, task_count, intervention_count, latest_status_snapshot_id
             FROM codex_sessions WHERE session_id = ?
             "#,
         )
@@ -225,7 +298,7 @@ impl Storage {
     ) -> Result<Vec<StoredCodexSession>> {
         let rows = sqlx::query(
             r#"
-            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, task_count, intervention_count, latest_status_snapshot_id
+            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, latest_event_at, task_count, intervention_count, latest_status_snapshot_id
             FROM codex_sessions
             WHERE started_at >= ? OR ended_at >= ? OR ended_at IS NULL
             ORDER BY started_at DESC
@@ -291,6 +364,10 @@ fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexSession> {
             .try_get::<Option<String>, _>("ended_at")?
             .map(|value| DateTime::parse_from_rfc3339(&value).map(|dt| dt.with_timezone(&Utc)))
             .transpose()?,
+        latest_event_at: DateTime::parse_from_rfc3339(
+            row.try_get::<String, _>("latest_event_at")?.as_str(),
+        )?
+        .with_timezone(&Utc),
         task_count: row.try_get("task_count")?,
         intervention_count: row.try_get("intervention_count")?,
         latest_status_snapshot_id: row.try_get("latest_status_snapshot_id")?,

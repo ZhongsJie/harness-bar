@@ -46,10 +46,35 @@ Command handlers support:
 
 Codex also has handler types `prompt` and `agent` in the config schema, but Harness Bar should use command hooks for local HTTP forwarding.
 
+Example TOML for Harness Bar should include session, prompt, status/tool, permission, and stop events. If only `PermissionRequest` is enabled, notifications can work but usage/session analytics will remain empty.
+
 Example TOML:
 
 ```toml
 [hooks]
+
+[[hooks.SessionStart]]
+matcher = ".*"
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "/Users/zhongsjie/.codex/hooks/harness-bar-codex-hook"
+timeout = 5
+
+[[hooks.UserPromptSubmit]]
+
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "/Users/zhongsjie/.codex/hooks/harness-bar-codex-hook"
+timeout = 5
+
+[[hooks.PostToolUse]]
+matcher = ".*"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "/Users/zhongsjie/.codex/hooks/harness-bar-codex-hook"
+timeout = 5
 
 [[hooks.PermissionRequest]]
 matcher = ".*"
@@ -89,6 +114,14 @@ Equivalent JSON shape, useful for plugin `hooks.json` style files:
 ```
 
 Hook trust and enablement are managed in Codex itself. In the TUI, use `/hooks` to inspect and toggle registered hooks. The CLI help also exposes `--dangerously-bypass-hook-trust` for automation, but that should not be used for normal interactive sessions.
+
+Harness Bar installs an equivalent `~/.codex/hooks.json` configuration with:
+
+```bash
+make install-codex-hooks
+```
+
+The installer merges Harness Bar handlers into an existing `hooks.json` file and preserves unrelated user hooks.
 
 ## Common stdin fields
 
@@ -215,9 +248,10 @@ Official Codex hooks do not send this shape. They send `hook_event_name` payload
 1. Read JSON from stdin.
 2. Map `PermissionRequest` to local `event_type = "permission.waiting"`.
 3. Map `UserPromptSubmit` to `task.started` if we want prompt/session tracking.
-4. Map `Stop` to `session.ended` or `task.completed`, depending on the local model.
-5. Forward the mapped payload to `http://127.0.0.1:17382/hooks/codex`.
-6. Exit `0` so Codex continues its normal approval flow.
+4. Map `PostToolUse` status output to `status.snapshot`.
+5. Map `Stop` to `task.completed`. Codex fires it after a response, not when the CLI process exits.
+6. Forward the mapped payload to `http://127.0.0.1:17382/hooks/codex`.
+7. Exit `0` so Codex continues its normal approval flow.
 
 Minimal shell sketch:
 
@@ -232,4 +266,3 @@ python3 /Users/zhongsjie/.codex/hooks/harness_bar_codex_adapter.py \
 ```
 
 The adapter should be implemented with a structured JSON parser. Avoid parsing the hook payload with grep/sed because `tool_input`, `tool_response`, and prompts can contain nested JSON and arbitrary text.
-

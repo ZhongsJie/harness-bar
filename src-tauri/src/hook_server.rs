@@ -1,5 +1,5 @@
 use crate::agent_hooks::{agent_event_to_codex_event, parse_provider_hook, CODEX_PROVIDER_ID};
-use crate::notifications::intervention_from_event;
+use crate::notifications::system_notification_from_event;
 use crate::storage::Storage;
 use anyhow::Result;
 use axum::{
@@ -10,10 +10,11 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::net::SocketAddr;
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Emitter, Wry};
 use tauri_plugin_notification::NotificationExt;
 
 pub const DEFAULT_HOOK_PORT: u16 = 17382;
+const SUMMARY_UPDATED_EVENT: &str = "harness-bar://summary-updated";
 
 #[derive(Clone)]
 pub struct HookServerState {
@@ -53,7 +54,10 @@ async fn receive_provider_hook(
     let event = ingest_provider_hook(&state.storage, &provider, &payload)
         .await
         .map_err(|err| (StatusCode::BAD_REQUEST, err.to_string()))?;
-    notify_intervention_if_needed(state.app_handle.as_ref(), &event);
+    if let Some(app_handle) = state.app_handle.as_ref() {
+        let _ = app_handle.emit(SUMMARY_UPDATED_EVENT, ());
+    }
+    notify_event_if_needed(state.app_handle.as_ref(), &event);
     Ok(Json(json!({ "ok": true, "event_id": event.event_id })))
 }
 
@@ -62,7 +66,19 @@ pub async fn serve_hooks(
     addr: SocketAddr,
     app_handle: Option<AppHandle<Wry>>,
 ) -> Result<()> {
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = bind_hook_listener(addr).await?;
+    serve_hooks_with_listener(storage, listener, app_handle).await
+}
+
+pub async fn bind_hook_listener(addr: SocketAddr) -> Result<tokio::net::TcpListener> {
+    Ok(tokio::net::TcpListener::bind(addr).await?)
+}
+
+pub async fn serve_hooks_with_listener(
+    storage: Storage,
+    listener: tokio::net::TcpListener,
+    app_handle: Option<AppHandle<Wry>>,
+) -> Result<()> {
     axum::serve(
         listener,
         router(HookServerState {
@@ -78,7 +94,7 @@ pub fn default_hook_addr() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], DEFAULT_HOOK_PORT))
 }
 
-fn notify_intervention_if_needed(
+fn notify_event_if_needed(
     app_handle: Option<&AppHandle<Wry>>,
     event: &crate::models::CodexHookEvent,
 ) {
@@ -86,16 +102,16 @@ fn notify_intervention_if_needed(
         eprintln!("[harness-bar] notify skipped: no app_handle");
         return;
     };
-    let Some(intervention) = intervention_from_event(event) else {
+    let Some(notification) = system_notification_from_event(event) else {
         eprintln!(
-            "[harness-bar] notify skipped: event is not an intervention (type={:?})",
+            "[harness-bar] notify skipped: event does not require notification (type={:?})",
             event.event_type
         );
         return;
     };
 
-    let title = intervention.title.clone();
-    let body = intervention.body.clone();
+    let title = notification.title;
+    let body = notification.body;
     let handle = app_handle.clone();
 
     // 临时方案：直接调 show，不在 run_on_main_thread 中嵌套 AppHandle clone

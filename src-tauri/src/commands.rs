@@ -1,11 +1,13 @@
 use crate::models::{CodexHookEventType, UsageSource};
 use crate::providers::codex::parse_codex_status_snapshot;
+use crate::providers::codex_usage::{fetch_codex_cli_usage, CodexCliUsageSnapshot};
 use crate::storage::{Storage, StoredCodexEvent, StoredCodexSession};
 use chrono::{DateTime, Datelike, Duration, NaiveTime, Utc};
 use serde::Serialize;
 use tauri::State;
 
 const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
+const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,9 +18,12 @@ pub struct ProviderSummaryView {
     pub usage_percent: Option<f64>,
     pub usage_source: String,
     pub reset_label: String,
+    pub five_hour_reset_at: Option<String>,
     pub five_hour_used_seconds: i64,
     pub five_hour_limit_seconds: i64,
     pub five_hour_usage_percent: f64,
+    pub weekly_usage_percent: Option<f64>,
+    pub weekly_reset_at: Option<String>,
     pub weekly_used_seconds: i64,
     pub current_session_seconds: i64,
     pub session_count_this_week: i64,
@@ -46,6 +51,7 @@ pub struct ActivityItemView {
     pub title: String,
     pub kind: String,
     pub occurred_label: String,
+    pub session_label: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -77,18 +83,37 @@ pub struct AppState {
 
 #[tauri::command]
 pub async fn get_app_summary(state: State<'_, AppState>) -> Result<AppSummaryView, String> {
-    Ok(build_app_summary_from_storage(&state.storage, Utc::now())
+    let cli_usage = fetch_codex_cli_usage().await.ok();
+    Ok(
+        build_app_summary_from_storage_and_cli_usage(
+            &state.storage,
+            Utc::now(),
+            cli_usage.as_ref(),
+        )
         .await
-        .unwrap_or_else(|_| fallback_app_summary()))
+        .unwrap_or_else(|_| fallback_app_summary()),
+    )
 }
 
 pub async fn build_app_summary_from_storage(
     storage: &Storage,
     now: DateTime<Utc>,
 ) -> anyhow::Result<AppSummaryView> {
+    build_app_summary_from_storage_and_cli_usage(storage, now, None).await
+}
+
+pub async fn build_app_summary_from_storage_and_cli_usage(
+    storage: &Storage,
+    now: DateTime<Utc>,
+    cli_usage: Option<&CodexCliUsageSnapshot>,
+) -> anyhow::Result<AppSummaryView> {
     let week_start = start_of_week(now);
     let five_hour_start = now - Duration::seconds(FIVE_HOUR_LIMIT_SECONDS);
     let sessions = storage.list_codex_sessions_since(week_start).await?;
+    let live_sessions: Vec<&StoredCodexSession> = sessions
+        .iter()
+        .filter(|session| is_live_session(session, now))
+        .collect();
     let latest_status_event = storage.latest_codex_status_snapshot().await?;
     let parsed_status = latest_status_event
         .as_ref()
@@ -99,13 +124,13 @@ pub async fn build_app_summary_from_storage(
         .iter()
         .map(|session| overlap_seconds(session, week_start, now, now))
         .sum::<i64>();
-    let five_hour_used_seconds = sessions
+    let local_five_hour_used_seconds = sessions
         .iter()
         .map(|session| overlap_seconds(session, five_hour_start, now, now))
         .sum::<i64>();
     let current_session_seconds = sessions
         .iter()
-        .filter(|session| session.ended_at.is_none())
+        .filter(|session| is_live_session(session, now))
         .map(|session| overlap_seconds(session, session.started_at, now, now))
         .sum::<i64>();
     let tasks_this_week = sessions
@@ -121,12 +146,30 @@ pub async fn build_app_summary_from_storage(
     } else {
         0
     };
-    let five_hour_usage_percent = percent_used(five_hour_used_seconds, FIVE_HOUR_LIMIT_SECONDS);
+    let cli_primary = cli_usage.and_then(|snapshot| snapshot.primary.as_ref());
+    let cli_secondary = cli_usage.and_then(|snapshot| snapshot.secondary.as_ref());
+    let five_hour_limit_seconds = cli_primary
+        .and_then(|window| window.window_duration_mins)
+        .map(|minutes| minutes * 60)
+        .unwrap_or(FIVE_HOUR_LIMIT_SECONDS);
+    let five_hour_usage_percent = cli_primary
+        .map(|window| window.used_percent)
+        .unwrap_or_else(|| percent_used(local_five_hour_used_seconds, five_hour_limit_seconds));
+    let five_hour_used_seconds = cli_primary
+        .map(|_| {
+            ((five_hour_limit_seconds as f64 * five_hour_usage_percent) / 100.0).round() as i64
+        })
+        .unwrap_or(local_five_hour_used_seconds);
     let status_usage_percent = parsed_status
         .as_ref()
         .and_then(|snapshot| snapshot.usage_percent);
-    let usage_percent = status_usage_percent.or_else(|| Some(five_hour_usage_percent));
-    let usage_source = if status_usage_percent.is_some() {
+    let cli_usage_percent = cli_primary.map(|window| window.used_percent);
+    let usage_percent = cli_usage_percent
+        .or(status_usage_percent)
+        .or_else(|| Some(five_hour_usage_percent));
+    let usage_source = if cli_usage_percent.is_some() {
+        UsageSource::Official
+    } else if status_usage_percent.is_some() {
         UsageSource::Status
     } else if five_hour_used_seconds > 0 {
         UsageSource::Hook
@@ -134,9 +177,12 @@ pub async fn build_app_summary_from_storage(
         UsageSource::Estimated
     };
 
-    let provider_status = if sessions.iter().any(|session| session.status == "waiting") {
+    let provider_status = if live_sessions
+        .iter()
+        .any(|session| session.status == "waiting")
+    {
         "waiting"
-    } else if sessions.iter().any(|session| session.ended_at.is_none()) {
+    } else if !live_sessions.is_empty() {
         "active"
     } else {
         "disconnected"
@@ -144,7 +190,7 @@ pub async fn build_app_summary_from_storage(
 
     let recent_events = storage.list_codex_events("codex", 12).await?;
 
-    let session_summaries: Vec<SessionSummaryView> = sessions
+    let session_summaries: Vec<SessionSummaryView> = live_sessions
         .iter()
         .map(|session| SessionSummaryView {
             session_id: session.session_id.clone(),
@@ -169,9 +215,12 @@ pub async fn build_app_summary_from_storage(
                 .as_ref()
                 .and_then(|snapshot| snapshot.reset_label.clone())
                 .unwrap_or_else(|| "5h window from local sessions".to_owned()),
+            five_hour_reset_at: cli_primary.and_then(cli_reset_at),
             five_hour_used_seconds,
-            five_hour_limit_seconds: FIVE_HOUR_LIMIT_SECONDS,
+            five_hour_limit_seconds,
             five_hour_usage_percent,
+            weekly_usage_percent: cli_secondary.map(|window| window.used_percent),
+            weekly_reset_at: cli_secondary.and_then(cli_reset_at),
             weekly_used_seconds,
             current_session_seconds,
             session_count_this_week: sessions.len() as i64,
@@ -179,27 +228,56 @@ pub async fn build_app_summary_from_storage(
             active_seconds_this_week: weekly_used_seconds,
             interventions_this_week,
             average_task_seconds,
-            plan_label: parsed_status
-                .as_ref()
-                .and_then(|snapshot| snapshot.plan.clone())
+            plan_label: cli_usage
+                .and_then(|snapshot| {
+                    snapshot
+                        .account_plan_type
+                        .clone()
+                        .or_else(|| snapshot.plan_type.clone())
+                })
+                .or_else(|| {
+                    parsed_status
+                        .as_ref()
+                        .and_then(|snapshot| snapshot.plan.clone())
+                })
                 .unwrap_or_else(|| "Unknown".to_owned()),
             model_label: parsed_status
                 .as_ref()
                 .and_then(|snapshot| snapshot.model.clone())
                 .or_else(|| sessions.iter().find_map(|session| session.model.clone()))
                 .unwrap_or_else(|| "Unknown".to_owned()),
-            credits_label: parsed_status
-                .as_ref()
-                .and_then(|snapshot| snapshot.limit_label.clone())
+            credits_label: cli_usage
+                .and_then(cli_credits_label)
+                .or_else(|| {
+                    parsed_status
+                        .as_ref()
+                        .and_then(|snapshot| snapshot.limit_label.clone())
+                })
                 .unwrap_or_else(|| "Not reported".to_owned()),
         },
         weekly_usage: weekly_usage_from_sessions(&sessions, week_start, now),
         recent_activity: recent_events
             .iter()
             .filter_map(|event| activity_from_event(event, now))
-            .take(4)
             .collect(),
         session_summaries,
+    })
+}
+
+fn cli_reset_at(window: &crate::providers::codex_usage::CodexRateLimitWindow) -> Option<String> {
+    window
+        .resets_at
+        .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0))
+        .map(|reset| reset.to_rfc3339())
+}
+
+fn cli_credits_label(snapshot: &CodexCliUsageSnapshot) -> Option<String> {
+    snapshot.credits.as_ref().and_then(|credits| {
+        if credits.unlimited {
+            Some("unlimited".to_owned())
+        } else {
+            credits.balance.clone()
+        }
     })
 }
 
@@ -212,9 +290,12 @@ fn fallback_app_summary() -> AppSummaryView {
             usage_percent: Some(68.0),
             usage_source: "status".to_owned(),
             reset_label: "Resets in 2d 14h".to_owned(),
+            five_hour_reset_at: None,
             five_hour_used_seconds: 12_240,
             five_hour_limit_seconds: FIVE_HOUR_LIMIT_SECONDS,
             five_hour_usage_percent: 68.0,
+            weekly_usage_percent: None,
+            weekly_reset_at: None,
             weekly_used_seconds: 66_960,
             current_session_seconds: 3_180,
             session_count_this_week: 9,
@@ -269,24 +350,28 @@ fn fallback_app_summary() -> AppSummaryView {
                 title: "Refactor auth flow".to_owned(),
                 kind: "code".to_owned(),
                 occurred_label: "10m ago".to_owned(),
+                session_label: Some("019e6df4".to_owned()),
             },
             ActivityItemView {
                 id: "a2".to_owned(),
                 title: "Run tests".to_owned(),
                 kind: "success".to_owned(),
                 occurred_label: "25m ago".to_owned(),
+                session_label: Some("019e6df4".to_owned()),
             },
             ActivityItemView {
                 id: "a3".to_owned(),
                 title: "Waiting for permission".to_owned(),
                 kind: "warning".to_owned(),
                 occurred_label: "1h ago".to_owned(),
+                session_label: Some("019e6df4".to_owned()),
             },
             ActivityItemView {
                 id: "a4".to_owned(),
                 title: "Review PR".to_owned(),
                 kind: "review".to_owned(),
                 occurred_label: "2h ago".to_owned(),
+                session_label: None,
             },
         ],
         session_summaries: vec![],
@@ -304,9 +389,23 @@ fn overlap_seconds(
     window_end: DateTime<Utc>,
     now: DateTime<Utc>,
 ) -> i64 {
-    let session_end = session.ended_at.unwrap_or(now).min(window_end);
+    let session_end = session
+        .ended_at
+        .unwrap_or_else(|| {
+            if is_live_session(session, now) {
+                now
+            } else {
+                session.latest_event_at
+            }
+        })
+        .min(window_end);
     let session_start = session.started_at.max(window_start);
     (session_end - session_start).num_seconds().max(0)
+}
+
+fn is_live_session(session: &StoredCodexSession, now: DateTime<Utc>) -> bool {
+    session.ended_at.is_none()
+        && session.latest_event_at >= now - Duration::seconds(SESSION_ACTIVE_TTL_SECONDS)
 }
 
 fn percent_used(used_seconds: i64, limit_seconds: i64) -> f64 {
@@ -350,9 +449,21 @@ fn weekly_usage_from_sessions(
 }
 
 fn status_text_from_event(event: &StoredCodexEvent) -> Option<&str> {
-    ["raw_text", "status", "text", "snapshot"]
-        .iter()
-        .find_map(|key| event.payload.get(*key).and_then(serde_json::Value::as_str))
+    status_text_from_value(&event.payload)
+}
+
+fn status_text_from_value(value: &serde_json::Value) -> Option<&str> {
+    [
+        "raw_text", "status", "text", "snapshot", "content", "output",
+    ]
+    .iter()
+    .find_map(|key| value.get(*key).and_then(serde_json::Value::as_str))
+    .or_else(|| {
+        ["payload", "tool_response", "response", "result"]
+            .iter()
+            .filter_map(|key| value.get(*key))
+            .find_map(status_text_from_value)
+    })
 }
 
 fn activity_from_event(event: &StoredCodexEvent, now: DateTime<Utc>) -> Option<ActivityItemView> {
@@ -374,7 +485,12 @@ fn activity_from_event(event: &StoredCodexEvent, now: DateTime<Utc>) -> Option<A
         title: title.to_owned(),
         kind: kind.to_owned(),
         occurred_label: relative_label(event.occurred_at, now),
+        session_label: event.session_id.as_deref().map(short_session_label),
     })
+}
+
+fn short_session_label(session_id: &str) -> String {
+    session_id.chars().take(8).collect()
 }
 
 fn relative_label(occurred_at: DateTime<Utc>, now: DateTime<Utc>) -> String {

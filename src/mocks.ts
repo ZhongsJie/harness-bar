@@ -7,9 +7,12 @@ export const codexSummary: ProviderSummary = {
   usagePercent: 68,
   usageSource: "status",
   resetLabel: "Resets in 2d 14h",
+  fiveHourResetAt: null,
   fiveHourUsedSeconds: 12240,
   fiveHourLimitSeconds: 18000,
   fiveHourUsagePercent: 68,
+  weeklyUsagePercent: null,
+  weeklyResetAt: null,
   weeklyUsedSeconds: 66960,
   currentSessionSeconds: 3180,
   sessionCountThisWeek: 9,
@@ -33,8 +36,8 @@ export const weeklyUsage: DailyUsage[] = [
 ];
 
 export const recentActivity: ActivityItem[] = [
-  { id: "a1", title: "Refactor auth flow", kind: "code", occurredLabel: "10m ago" },
-  { id: "a2", title: "Run tests", kind: "success", occurredLabel: "25m ago" },
-  { id: "a3", title: "Waiting for permission", kind: "warning", occurredLabel: "1h ago" },
-  { id: "a4", title: "Review PR", kind: "review", occurredLabel: "2h ago" }
+  { id: "a1", title: "Refactor auth flow", kind: "code", occurredLabel: "10m ago", sessionLabel: "019e6df4" },
+  { id: "a2", title: "Run tests", kind: "success", occurredLabel: "25m ago", sessionLabel: "019e6df4" },
+  { id: "a3", title: "Waiting for permission", kind: "warning", occurredLabel: "1h ago", sessionLabel: "019e6df4" },
+  { id: "a4", title: "Review PR", kind: "review", occurredLabel: "2h ago", sessionLabel: null }
 ];
