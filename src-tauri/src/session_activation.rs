@@ -100,14 +100,12 @@ async fn activate_target(
             } else if activate_application("Ghostty").await {
                 ActivationResult {
                     outcome: ActivationOutcome::FallbackOpenedApp,
-                    message:
-                        "Could not find the captured Ghostty terminal; opened Ghostty instead."
-                            .to_owned(),
+                    message: "Terminal not found; opened Ghostty.".to_owned(),
                 }
             } else {
                 ActivationResult {
                     outcome: ActivationOutcome::Failed,
-                    message: "Could not open Ghostty. Check that Ghostty is installed and allows AppleScript automation.".to_owned(),
+                    message: "Could not open Ghostty.".to_owned(),
                 }
             }
         }
@@ -115,14 +113,12 @@ async fn activate_target(
             if activate_application("Ghostty").await {
                 ActivationResult {
                     outcome: ActivationOutcome::FallbackOpenedApp,
-                    message:
-                        "This session has no captured terminal id yet; opened Ghostty instead."
-                            .to_owned(),
+                    message: "No terminal id yet; opened Ghostty.".to_owned(),
                 }
             } else {
                 ActivationResult {
                     outcome: ActivationOutcome::Failed,
-                    message: "Could not open Ghostty. Check that Ghostty is installed and allows AppleScript automation.".to_owned(),
+                    message: "Could not open Ghostty.".to_owned(),
                 }
             }
         }
@@ -130,15 +126,12 @@ async fn activate_target(
             if activate_running_goland().await {
                 ActivationResult {
                     outcome: ActivationOutcome::FallbackOpenedApp,
-                    message: "Opened GoLand. Harness Bar cannot locate the exact IDE terminal yet."
-                        .to_owned(),
+                    message: "Opened GoLand; exact terminal unknown.".to_owned(),
                 }
             } else {
                 ActivationResult {
                     outcome: ActivationOutcome::FallbackHarnessBar,
-                    message:
-                        "GoLand is not running, so this session cannot be opened from Harness Bar."
-                            .to_owned(),
+                    message: "GoLand is not running.".to_owned(),
                 }
             }
         }
@@ -155,13 +148,12 @@ async fn activate_target(
 
 fn fallback_message(session: Option<&StoredCodexSession>, now: DateTime<Utc>) -> String {
     let Some(session) = session else {
-        return "This Codex session no longer exists in Harness Bar.".to_owned();
+        return "Session not found.".to_owned();
     };
     if now - session.latest_event_at > Duration::minutes(SESSION_ACTIVATION_TTL_MINUTES) {
-        return "This Codex session is stale, so Harness Bar cannot reliably locate its terminal."
-            .to_owned();
+        return "Session is stale.".to_owned();
     }
-    "Harness Bar does not have a terminal locator for this session yet.".to_owned()
+    "No terminal locator yet.".to_owned()
 }
 
 async fn capture_focused_ghostty_terminal() -> Option<String> {

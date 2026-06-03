@@ -330,7 +330,7 @@ test("hides the popover before activating a session row", async () => {
     if (command === "activate_agent_session") {
       return {
         outcome: "fallback_opened_app",
-        message: "Could not find the captured Ghostty terminal; opened Ghostty instead.",
+        message: "Terminal not found; opened Ghostty.",
       };
     }
     return summaryResponse;
@@ -349,7 +349,7 @@ test("hides the popover before activating a session row", async () => {
     ]);
   });
   expect(
-    await screen.findByText("Could not find the captured Ghostty terminal; opened Ghostty instead."),
+    await screen.findByText("Terminal not found; opened Ghostty."),
   ).toBeInTheDocument();
 
   invokeMock.mockClear();
