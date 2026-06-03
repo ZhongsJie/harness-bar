@@ -105,7 +105,7 @@ pub async fn activate_agent_session(
     state: State<'_, AppState>,
     app_handle: AppHandle<Wry>,
     session_id: String,
-) -> Result<(), String> {
+) -> Result<crate::session_activation::ActivationResult, String> {
     crate::session_activation::activate_session(&state.storage, &app_handle, &session_id)
         .await
         .map_err(|error| error.to_string())

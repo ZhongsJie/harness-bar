@@ -2,6 +2,7 @@ use crate::menubar;
 use crate::storage::{Storage, StoredCodexSession};
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
 use tauri::{AppHandle, Wry};
 use tokio::process::Command;
 
@@ -13,6 +14,22 @@ pub enum ActivationTarget {
     GhosttyApp,
     RunningGoLand,
     HarnessBar,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivationResult {
+    pub outcome: ActivationOutcome,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationOutcome {
+    OpenedTerminal,
+    FallbackOpenedApp,
+    FallbackHarnessBar,
+    Failed,
 }
 
 pub fn activation_target(
@@ -41,10 +58,15 @@ pub async fn activate_session(
     storage: &Storage,
     app_handle: &AppHandle<Wry>,
     session_id: &str,
-) -> Result<()> {
+) -> Result<ActivationResult> {
     let session = storage.get_codex_session(session_id).await?;
-    activate_target(app_handle, activation_target(session.as_ref(), Utc::now())).await;
-    Ok(())
+    Ok(activate_target(
+        app_handle,
+        activation_target(session.as_ref(), Utc::now()),
+        session.as_ref(),
+        Utc::now(),
+    )
+    .await)
 }
 
 pub async fn refresh_ghostty_locator(storage: &Storage, session_id: &str) {
@@ -62,18 +84,84 @@ pub async fn refresh_ghostty_locator(storage: &Storage, session_id: &str) {
         .await;
 }
 
-async fn activate_target(app_handle: &AppHandle<Wry>, target: ActivationTarget) {
-    let activated = match target {
+async fn activate_target(
+    app_handle: &AppHandle<Wry>,
+    target: ActivationTarget,
+    session: Option<&StoredCodexSession>,
+    now: DateTime<Utc>,
+) -> ActivationResult {
+    let result = match target {
         ActivationTarget::GhosttyTerminal(terminal_id) => {
-            focus_ghostty_terminal(&terminal_id).await
+            if focus_ghostty_terminal(&terminal_id).await {
+                ActivationResult {
+                    outcome: ActivationOutcome::OpenedTerminal,
+                    message: "Opened the captured Ghostty terminal.".to_owned(),
+                }
+            } else if activate_application("Ghostty").await {
+                ActivationResult {
+                    outcome: ActivationOutcome::FallbackOpenedApp,
+                    message:
+                        "Could not find the captured Ghostty terminal; opened Ghostty instead."
+                            .to_owned(),
+                }
+            } else {
+                ActivationResult {
+                    outcome: ActivationOutcome::Failed,
+                    message: "Could not open Ghostty. Check that Ghostty is installed and allows AppleScript automation.".to_owned(),
+                }
+            }
         }
-        ActivationTarget::GhosttyApp => activate_application("Ghostty").await,
-        ActivationTarget::RunningGoLand => activate_running_goland().await,
-        ActivationTarget::HarnessBar => false,
+        ActivationTarget::GhosttyApp => {
+            if activate_application("Ghostty").await {
+                ActivationResult {
+                    outcome: ActivationOutcome::FallbackOpenedApp,
+                    message:
+                        "This session has no captured terminal id yet; opened Ghostty instead."
+                            .to_owned(),
+                }
+            } else {
+                ActivationResult {
+                    outcome: ActivationOutcome::Failed,
+                    message: "Could not open Ghostty. Check that Ghostty is installed and allows AppleScript automation.".to_owned(),
+                }
+            }
+        }
+        ActivationTarget::RunningGoLand => {
+            if activate_running_goland().await {
+                ActivationResult {
+                    outcome: ActivationOutcome::FallbackOpenedApp,
+                    message: "Opened GoLand. Harness Bar cannot locate the exact IDE terminal yet."
+                        .to_owned(),
+                }
+            } else {
+                ActivationResult {
+                    outcome: ActivationOutcome::FallbackHarnessBar,
+                    message:
+                        "GoLand is not running, so this session cannot be opened from Harness Bar."
+                            .to_owned(),
+                }
+            }
+        }
+        ActivationTarget::HarnessBar => ActivationResult {
+            outcome: ActivationOutcome::FallbackHarnessBar,
+            message: fallback_message(session, now),
+        },
     };
-    if !activated {
+    if result.outcome != ActivationOutcome::OpenedTerminal {
         menubar::show_popover(app_handle, None);
     }
+    result
+}
+
+fn fallback_message(session: Option<&StoredCodexSession>, now: DateTime<Utc>) -> String {
+    let Some(session) = session else {
+        return "This Codex session no longer exists in Harness Bar.".to_owned();
+    };
+    if now - session.latest_event_at > Duration::minutes(SESSION_ACTIVATION_TTL_MINUTES) {
+        return "This Codex session is stale, so Harness Bar cannot reliably locate its terminal."
+            .to_owned();
+    }
+    "Harness Bar does not have a terminal locator for this session yet.".to_owned()
 }
 
 async fn capture_focused_ghostty_terminal() -> Option<String> {

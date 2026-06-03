@@ -308,7 +308,8 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
 });
 
 test("hides the popover before activating a session row", async () => {
-  invokeMock.mockImplementation(async (command?: string) => {
+  (invokeMock as unknown as { mockImplementation: (fn: (command?: string) => Promise<unknown>) => void })
+    .mockImplementation(async (command?: string) => {
     if (command === "get_app_summary") {
       return {
         ...summaryResponse,
@@ -326,8 +327,14 @@ test("hides the popover before activating a session row", async () => {
         ],
       };
     }
+    if (command === "activate_agent_session") {
+      return {
+        outcome: "fallback_opened_app",
+        message: "Could not find the captured Ghostty terminal; opened Ghostty instead.",
+      };
+    }
     return summaryResponse;
-  });
+    });
   render(<App />);
 
   const row = await screen.findByRole("button", { name: /clickable/ });
@@ -341,6 +348,9 @@ test("hides the popover before activating a session row", async () => {
       ["activate_agent_session", { sessionId: "session-clickable" }],
     ]);
   });
+  expect(
+    await screen.findByText("Could not find the captured Ghostty terminal; opened Ghostty instead."),
+  ).toBeInTheDocument();
 
   invokeMock.mockClear();
   fireEvent.keyDown(row, { key: "Enter" });

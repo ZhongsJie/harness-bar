@@ -22,6 +22,11 @@ export interface AppSummary {
   sessionSummaries: SessionSummary[];
 }
 
+interface ActivationResult {
+  outcome: "opened_terminal" | "fallback_opened_app" | "fallback_harness_bar" | "failed";
+  message: string;
+}
+
 const providerOptions = [
   {
     name: "Codex",
@@ -101,9 +106,16 @@ function shortSessionLabel(sessionId: string): string {
 
 export function App() {
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
+  const [activationMessage, setActivationMessage] = useState<string | null>(null);
   const activateSession = useCallback(async (sessionId: string) => {
+    setActivationMessage(null);
     await invoke("hide_popover");
-    await invoke("activate_agent_session", { sessionId });
+    const result = await invoke<ActivationResult>("activate_agent_session", { sessionId });
+    if (result.outcome === "opened_terminal") {
+      setActivationMessage(null);
+    } else {
+      setActivationMessage(result.message);
+    }
   }, []);
   const [isActivityExpanded, setIsActivityExpanded] = useState(false);
   const [summary, setSummary] = useState<AppSummary | null>(null);
@@ -309,6 +321,11 @@ export function App() {
               </div>
             ))}
           </div>
+          {activationMessage && (
+            <p className="activationNotice" role="status">
+              {activationMessage}
+            </p>
+          )}
         </section>
       )}
 
