@@ -25,6 +25,10 @@ pub struct StoredCodexSession {
     pub task_count: i64,
     pub intervention_count: i64,
     pub latest_status_snapshot_id: Option<String>,
+    pub host_kind: Option<String>,
+    pub host_app_bundle_id: Option<String>,
+    pub terminal_id: Option<String>,
+    pub locator_captured_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -93,7 +97,11 @@ impl Storage {
                 task_count INTEGER NOT NULL DEFAULT 0,
                 intervention_count INTEGER NOT NULL DEFAULT 0,
                 latest_status_snapshot_id TEXT,
-                latest_event_at TEXT
+                latest_event_at TEXT,
+                host_kind TEXT,
+                host_app_bundle_id TEXT,
+                terminal_id TEXT,
+                locator_captured_at TEXT
             );
             CREATE TABLE IF NOT EXISTS codex_events (
                 event_id TEXT PRIMARY KEY,
@@ -113,14 +121,24 @@ impl Storage {
         let columns = sqlx::query("PRAGMA table_info(codex_sessions)")
             .fetch_all(&self.pool)
             .await?;
-        if !columns
+        let column_names: Vec<String> = columns
             .iter()
             .filter_map(|row| row.try_get::<String, _>("name").ok())
-            .any(|name| name == "latest_event_at")
-        {
-            sqlx::query("ALTER TABLE codex_sessions ADD COLUMN latest_event_at TEXT")
+            .collect();
+        for (name, kind) in [
+            ("latest_event_at", "TEXT"),
+            ("host_kind", "TEXT"),
+            ("host_app_bundle_id", "TEXT"),
+            ("terminal_id", "TEXT"),
+            ("locator_captured_at", "TEXT"),
+        ] {
+            if !column_names.iter().any(|column| column == name) {
+                sqlx::query(&format!(
+                    "ALTER TABLE codex_sessions ADD COLUMN {name} {kind}"
+                ))
                 .execute(&self.pool)
                 .await?;
+            }
         }
         sqlx::query(
             r#"
@@ -194,12 +212,13 @@ impl Storage {
         let Some(session_id) = &event.session_id else {
             return Ok(());
         };
+        let locator = SessionHostLocator::from_event(event);
 
         sqlx::query(
             r#"
             INSERT OR IGNORE INTO codex_sessions
-            (session_id, provider_id, started_at, workspace_path, terminal_hint, model, status, latest_event_at)
-            VALUES (?, 'codex', ?, ?, ?, ?, 'active', ?)
+            (session_id, provider_id, started_at, workspace_path, terminal_hint, model, status, latest_event_at, host_kind, host_app_bundle_id, terminal_id, locator_captured_at)
+            VALUES (?, 'codex', ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
             "#,
         )
         .bind(session_id)
@@ -213,6 +232,32 @@ impl Storage {
         .bind(&event.terminal_hint)
         .bind(&event.model)
         .bind(event.occurred_at.to_rfc3339())
+        .bind(&locator.host_kind)
+        .bind(&locator.host_app_bundle_id)
+        .bind(&locator.terminal_id)
+        .bind(locator.captured_at.map(|captured_at| captured_at.to_rfc3339()))
+        .execute(&self.pool)
+        .await?;
+
+        sqlx::query(
+            r#"
+            UPDATE codex_sessions
+            SET host_kind = COALESCE(?, host_kind),
+                host_app_bundle_id = COALESCE(?, host_app_bundle_id),
+                terminal_id = COALESCE(?, terminal_id),
+                locator_captured_at = COALESCE(?, locator_captured_at)
+            WHERE session_id = ?
+            "#,
+        )
+        .bind(&locator.host_kind)
+        .bind(&locator.host_app_bundle_id)
+        .bind(&locator.terminal_id)
+        .bind(
+            locator
+                .captured_at
+                .map(|captured_at| captured_at.to_rfc3339()),
+        )
+        .bind(session_id)
         .execute(&self.pool)
         .await?;
 
@@ -281,7 +326,7 @@ impl Storage {
     pub async fn get_codex_session(&self, session_id: &str) -> Result<Option<StoredCodexSession>> {
         let row = sqlx::query(
             r#"
-            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, latest_event_at, task_count, intervention_count, latest_status_snapshot_id
+            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, latest_event_at, task_count, intervention_count, latest_status_snapshot_id, host_kind, host_app_bundle_id, terminal_id, locator_captured_at
             FROM codex_sessions WHERE session_id = ?
             "#,
         )
@@ -292,13 +337,30 @@ impl Storage {
         row.map(row_to_session).transpose()
     }
 
+    pub async fn update_session_terminal_locator(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+        captured_at: DateTime<Utc>,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE codex_sessions SET terminal_id = ?, locator_captured_at = ? WHERE session_id = ?",
+        )
+        .bind(terminal_id)
+        .bind(captured_at.to_rfc3339())
+        .bind(session_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn list_codex_sessions_since(
         &self,
         since: DateTime<Utc>,
     ) -> Result<Vec<StoredCodexSession>> {
         let rows = sqlx::query(
             r#"
-            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, latest_event_at, task_count, intervention_count, latest_status_snapshot_id
+            SELECT session_id, workspace_path, terminal_hint, model, status, started_at, ended_at, latest_event_at, task_count, intervention_count, latest_status_snapshot_id, host_kind, host_app_bundle_id, terminal_id, locator_captured_at
             FROM codex_sessions
             WHERE started_at >= ? OR ended_at >= ? OR ended_at IS NULL
             ORDER BY started_at DESC
@@ -371,7 +433,65 @@ fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexSession> {
         task_count: row.try_get("task_count")?,
         intervention_count: row.try_get("intervention_count")?,
         latest_status_snapshot_id: row.try_get("latest_status_snapshot_id")?,
+        host_kind: row.try_get("host_kind")?,
+        host_app_bundle_id: row.try_get("host_app_bundle_id")?,
+        terminal_id: row.try_get("terminal_id")?,
+        locator_captured_at: row
+            .try_get::<Option<String>, _>("locator_captured_at")?
+            .map(|value| DateTime::parse_from_rfc3339(&value).map(|dt| dt.with_timezone(&Utc)))
+            .transpose()?,
     })
+}
+
+#[derive(Debug, Default)]
+struct SessionHostLocator {
+    host_kind: Option<String>,
+    host_app_bundle_id: Option<String>,
+    terminal_id: Option<String>,
+    captured_at: Option<DateTime<Utc>>,
+}
+
+impl SessionHostLocator {
+    fn from_event(event: &CodexHookEvent) -> Self {
+        let Some(host) = event.payload.get("harness_bar_host") else {
+            return Self::default();
+        };
+        let term_program = host.get("term_program").and_then(serde_json::Value::as_str);
+        let terminal_emulator = host
+            .get("terminal_emulator")
+            .and_then(serde_json::Value::as_str);
+        let jetbrains_ide = host
+            .get("jetbrains_ide")
+            .and_then(serde_json::Value::as_str);
+        let is_ghostty = term_program == Some("ghostty") || terminal_emulator == Some("ghostty");
+        let (host_kind, host_app_bundle_id) = if is_ghostty {
+            (
+                Some("ghostty".to_owned()),
+                Some("com.mitchellh.ghostty".to_owned()),
+            )
+        } else if jetbrains_ide.is_some() {
+            (
+                Some("goland".to_owned()),
+                Some("com.jetbrains.goland".to_owned()),
+            )
+        } else {
+            (Some("unknown".to_owned()), None)
+        };
+        let terminal_id = is_ghostty
+            .then(|| {
+                host.get("term_session_id")
+                    .and_then(serde_json::Value::as_str)
+            })
+            .flatten()
+            .map(str::to_owned);
+
+        Self {
+            host_kind,
+            host_app_bundle_id,
+            captured_at: terminal_id.as_ref().map(|_| event.occurred_at),
+            terminal_id,
+        }
+    }
 }
 
 fn row_to_event(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexEvent> {

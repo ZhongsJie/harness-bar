@@ -101,6 +101,10 @@ function shortSessionLabel(sessionId: string): string {
 
 export function App() {
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
+  const activateSession = useCallback(async (sessionId: string) => {
+    await invoke("hide_popover");
+    await invoke("activate_agent_session", { sessionId });
+  }, []);
   const [isActivityExpanded, setIsActivityExpanded] = useState(false);
   const [summary, setSummary] = useState<AppSummary | null>(null);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
@@ -273,7 +277,21 @@ export function App() {
             data-testid="session-list"
           >
             {liveSessionSummaries.map((session) => (
-              <div className="sessionItem" key={session.sessionId}>
+              <div
+                aria-label={`Open ${sessionWorkspaceLabel(session.workspace)} Codex session`}
+                className="sessionItem"
+                key={session.sessionId}
+                onClick={() => void activateSession(session.sessionId)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    void activateSession(session.sessionId);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                title="Open Codex session"
+              >
                 <span className={`sessionDot ${session.status}`} />
                 <span className="sessionWorkspace">
                   <Terminal size={12} />

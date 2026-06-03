@@ -26,6 +26,9 @@ pub struct InterventionNotification {
 pub struct SystemNotification {
     pub title: String,
     pub body: String,
+    pub session_id: Option<String>,
+    pub event_id: String,
+    pub kind: String,
 }
 
 pub fn system_notification_from_event(event: &CodexHookEvent) -> Option<SystemNotification> {
@@ -33,6 +36,9 @@ pub fn system_notification_from_event(event: &CodexHookEvent) -> Option<SystemNo
         return Some(SystemNotification {
             title: intervention.title,
             body: intervention.body,
+            session_id: intervention.session_id,
+            event_id: intervention.event_id,
+            kind: "intervention".to_owned(),
         });
     }
 
@@ -47,11 +53,17 @@ pub fn system_notification_from_event(event: &CodexHookEvent) -> Option<SystemNo
             Some(SystemNotification {
                 title: "Codex task completed".to_owned(),
                 body: "Codex completed the current response".to_owned(),
+                session_id: event.session_id.clone(),
+                event_id: event.event_id.clone(),
+                kind: "task_completed".to_owned(),
             })
         }
         CodexHookEventType::TaskFailed => Some(SystemNotification {
             title: "Codex task failed".to_owned(),
             body: event_reason(event, "Codex task failed"),
+            session_id: event.session_id.clone(),
+            event_id: event.event_id.clone(),
+            kind: "task_failed".to_owned(),
         }),
         _ => None,
     }

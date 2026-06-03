@@ -1,10 +1,12 @@
 pub mod agent_hooks;
 pub mod commands;
 pub mod hook_server;
+pub mod macos_notifications;
 pub mod menubar;
 pub mod models;
 pub mod notifications;
 pub mod providers;
+pub mod session_activation;
 pub mod storage;
 pub mod usage;
 
@@ -20,6 +22,7 @@ pub fn run() {
                 app_data_dir.join("harness-bar.sqlite"),
             ))?;
             let hook_storage = storage.clone();
+            let notification_storage = storage.clone();
             let hook_app = app.handle().clone();
             let hook_listener = tauri::async_runtime::block_on(hook_server::bind_hook_listener(
                 hook_server::default_hook_addr(),
@@ -36,11 +39,16 @@ pub fn run() {
                 }
             });
             app.manage(commands::AppState { storage });
+            macos_notifications::init(app.handle().clone(), notification_storage);
             menubar::configure(app)?;
             Ok(())
         })
         .on_window_event(menubar::handle_window_event)
-        .invoke_handler(tauri::generate_handler![commands::get_app_summary])
+        .invoke_handler(tauri::generate_handler![
+            commands::get_app_summary,
+            commands::hide_popover,
+            commands::activate_agent_session
+        ])
         .run(tauri::generate_context!())
         .expect("failed to run Harness Bar");
 }

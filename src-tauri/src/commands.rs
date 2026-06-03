@@ -4,7 +4,7 @@ use crate::providers::codex_usage::{fetch_codex_cli_usage, CodexCliUsageSnapshot
 use crate::storage::{Storage, StoredCodexEvent, StoredCodexSession};
 use chrono::{DateTime, Datelike, Duration, NaiveTime, Utc};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State, Wry};
 
 const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
 const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
@@ -93,6 +93,22 @@ pub async fn get_app_summary(state: State<'_, AppState>) -> Result<AppSummaryVie
         .await
         .unwrap_or_else(|_| fallback_app_summary()),
     )
+}
+
+#[tauri::command]
+pub fn hide_popover(app_handle: AppHandle<Wry>) {
+    crate::menubar::hide_popover(&app_handle);
+}
+
+#[tauri::command]
+pub async fn activate_agent_session(
+    state: State<'_, AppState>,
+    app_handle: AppHandle<Wry>,
+    session_id: String,
+) -> Result<(), String> {
+    crate::session_activation::activate_session(&state.storage, &app_handle, &session_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 pub async fn build_app_summary_from_storage(

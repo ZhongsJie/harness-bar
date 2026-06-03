@@ -30,6 +30,7 @@ install-codex-hooks:
 	bash scripts/install-codex-hooks.sh
 
 test-codex-hooks:
+	bash scripts/test-enrich-codex-hook.sh
 	bash scripts/test-install-codex-hooks.sh
 
 dev:

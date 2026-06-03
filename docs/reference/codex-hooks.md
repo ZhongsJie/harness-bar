@@ -230,39 +230,72 @@ For Harness Bar notifications, the adapter should normally be passive. It should
 
 ## Harness Bar integration notes
 
-Current Harness Bar hook server accepts:
+Current Harness Bar accepts official Codex `hook_event_name` payloads directly. The Rust parser maps `PermissionRequest` to intervention tracking, `UserPromptSubmit` and tool starts to task tracking, `/status` output to `status.snapshot`, and official `Stop` to `task.completed`. Codex fires `Stop` after a response, not when the CLI process exits.
+
+The forwarding script stays passive: it reads stdin JSON, optionally enriches it with Harness Bar host metadata, posts it to the local hook server, and exits `0` so Codex continues its normal flow. It uses structured JSON parsing; do not parse hook payloads with grep/sed because `tool_input`, `tool_response`, and prompts can contain nested JSON and arbitrary text.
+
+## Harness Bar host enrichment
+
+The installed `harness-bar-codex-hook` now forwards the official Codex payload directly to:
+
+```text
+http://127.0.0.1:17382/hooks/codex
+```
+
+Before forwarding, it adds a non-official `harness_bar_host` object when allowlisted environment values exist:
 
 ```json
 {
-  "event_id": "...",
-  "event_type": "permission.waiting",
-  "occurred_at": "2026-05-29T00:00:00Z",
-  "session_id": "...",
-  "task_id": "...",
-  "reason": "..."
+  "hook_event_name": "PermissionRequest",
+  "session_id": "session-...",
+  "harness_bar_host": {
+    "term_program": "ghostty",
+    "term_session_id": "...",
+    "terminal_emulator": "ghostty",
+    "jetbrains_ide": "GoLand",
+    "tty": "..."
+  }
 }
 ```
 
-Official Codex hooks do not send this shape. They send `hook_event_name` payloads via stdin. The correct next step is an adapter script:
+Only these fields are forwarded. The script does not forward arbitrary environment variables. If enrichment fails, it sends the original Codex JSON unchanged.
 
-1. Read JSON from stdin.
-2. Map `PermissionRequest` to local `event_type = "permission.waiting"`.
-3. Map `UserPromptSubmit` to `task.started` if we want prompt/session tracking.
-4. Map `PostToolUse` status output to `status.snapshot`.
-5. Map `Stop` to `task.completed`. Codex fires it after a response, not when the CLI process exits.
-6. Forward the mapped payload to `http://127.0.0.1:17382/hooks/codex`.
-7. Exit `0` so Codex continues its normal approval flow.
+Harness Bar persists this host data beside `codex_sessions`:
 
-Minimal shell sketch:
+- `host_kind`: `ghostty`, `goland`, or `unknown`
+- `host_app_bundle_id`: currently `com.mitchellh.ghostty` or `com.jetbrains.goland`
+- `terminal_id`: best-known Ghostty terminal id
+- `locator_captured_at`: when the terminal locator was captured
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
+For Ghostty, the environment value is treated as an initial hint. After the hook is stored, Harness Bar also attempts to refresh the locator from Ghostty AppleScript using the focused terminal of the selected tab of the front window. Ghostty's documented focus command is `focus t`, where `t` is a terminal object.
 
-payload="$(cat)"
-python3 /Users/zhongsjie/.codex/hooks/harness_bar_codex_adapter.py \
-  --endpoint "http://127.0.0.1:17382/hooks/codex" \
-  --payload "$payload"
-```
+## Session activation behavior
 
-The adapter should be implemented with a structured JSON parser. Avoid parsing the hook payload with grep/sed because `tool_input`, `tool_response`, and prompts can contain nested JSON and arbitrary text.
+Session activation uses the latest session row and a 30 minute freshness window.
+
+- Missing or stale session: show Harness Bar.
+- Ghostty with terminal id: focus the matching Ghostty terminal.
+- Ghostty without terminal id, or failed exact focus: activate Ghostty as an app.
+- GoLand: activate GoLand only if it is already running. Harness Bar does not launch GoLand, open a project, or create a new window.
+- Unknown host: show Harness Bar.
+
+The frontend session row remains a `div` with `role="button"`. Mouse click, Enter, and Space all hide the popover first, then call `activate_agent_session`.
+
+## Notification click behavior
+
+macOS notifications are sent through a native `UNUserNotificationCenter` bridge rather than the Tauri notification plugin. The notification `userInfo` includes:
+
+- `session_id`
+- `event_id`
+- `kind`
+
+Notification clicks call the same session activation service as the session list. Notifications are currently emitted for human intervention events, official `Stop` completion events, and task failures. Ordinary `PostToolUse` completions stay silent.
+
+Manual verification:
+
+1. Run `make release`.
+2. Start `target/release/bundle/macos/Harness Bar.app`.
+3. Run Codex in Ghostty and confirm `/hooks` shows the Harness Bar command hooks enabled.
+4. Trigger a `PermissionRequest`; confirm a system notification appears.
+5. Click the notification; Ghostty should focus the captured terminal, or fall back to Ghostty app activation.
+6. Start a Codex session inside GoLand; click its session row. GoLand should activate only if it is already running.

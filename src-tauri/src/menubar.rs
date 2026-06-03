@@ -86,7 +86,7 @@ fn toggle_popover(app: &AppHandle<Wry>, tray_rect: Rect) {
     }
 }
 
-fn show_popover(app: &AppHandle<Wry>, tray_rect: Option<Rect>) {
+pub fn show_popover(app: &AppHandle<Wry>, tray_rect: Option<Rect>) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return;
     };
@@ -97,6 +97,12 @@ fn show_popover(app: &AppHandle<Wry>, tray_rect: Option<Rect>) {
         let _ = window.show();
         let _ = window.set_focus();
         let _ = window.emit(POPOVER_VISIBILITY_EVENT, true);
+    }
+}
+
+pub fn hide_popover(app: &AppHandle<Wry>) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        hide_webview_window(&window);
     }
 }
 

@@ -11,7 +11,6 @@ use axum::{
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use tauri::{AppHandle, Emitter, Wry};
-use tauri_plugin_notification::NotificationExt;
 
 pub const DEFAULT_HOOK_PORT: u16 = 17382;
 const SUMMARY_UPDATED_EVENT: &str = "harness-bar://summary-updated";
@@ -54,6 +53,12 @@ async fn receive_provider_hook(
     let event = ingest_provider_hook(&state.storage, &provider, &payload)
         .await
         .map_err(|err| (StatusCode::BAD_REQUEST, err.to_string()))?;
+    if let Some(session_id) = event.session_id.clone() {
+        let storage = state.storage.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::session_activation::refresh_ghostty_locator(&storage, &session_id).await;
+        });
+    }
     if let Some(app_handle) = state.app_handle.as_ref() {
         let _ = app_handle.emit(SUMMARY_UPDATED_EVENT, ());
     }
@@ -98,10 +103,10 @@ fn notify_event_if_needed(
     app_handle: Option<&AppHandle<Wry>>,
     event: &crate::models::CodexHookEvent,
 ) {
-    let Some(app_handle) = app_handle else {
+    if app_handle.is_none() {
         eprintln!("[harness-bar] notify skipped: no app_handle");
         return;
-    };
+    }
     let Some(notification) = system_notification_from_event(event) else {
         eprintln!(
             "[harness-bar] notify skipped: event does not require notification (type={:?})",
@@ -110,23 +115,6 @@ fn notify_event_if_needed(
         return;
     };
 
-    let title = notification.title;
-    let body = notification.body;
-    let handle = app_handle.clone();
-
-    // 临时方案：直接调 show，不在 run_on_main_thread 中嵌套 AppHandle clone
-    // 如果 dev 模式下通知不弹，用 release build 测
-    let handle_for_thread = handle.clone();
-    let _ = handle.run_on_main_thread(move || {
-        let result = handle_for_thread
-            .notification()
-            .builder()
-            .title(title)
-            .body(body)
-            .show();
-        match result {
-            Ok(_) => eprintln!("[harness-bar] notification sent ok"),
-            Err(e) => eprintln!("[harness-bar] notification error: {e}"),
-        }
-    });
+    crate::macos_notifications::show(&notification);
+    eprintln!("[harness-bar] notification sent ok");
 }

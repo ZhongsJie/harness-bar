@@ -306,7 +306,11 @@ h2 { margin: 0 0 5px; font-size: 12px; font-weight: 700; letter-spacing: 0; }
   gap: 6px;
   min-height: 22px;
   font-size: 11px;
+  cursor: default;
+  outline: none;
 }
+.sessionItem:hover,
+.sessionItem:focus-visible { background: #e8edf3; }
 .sessionDot {
   width: 7px;
   height: 7px;

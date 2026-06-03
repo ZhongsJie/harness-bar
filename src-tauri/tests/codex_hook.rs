@@ -215,6 +215,37 @@ async fn ingest_official_codex_permission_request_as_intervention() {
 }
 
 #[tokio::test]
+async fn session_host_locator_is_persisted_from_enriched_hook() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-ghostty",
+        "turn_id": "turn-ghostty",
+        "cwd": "/tmp/project",
+        "hook_event_name": "SessionStart",
+        "harness_bar_host": {
+            "term_program": "ghostty",
+            "term_session_id": "terminal-42"
+        }
+    });
+
+    ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    let session = storage
+        .get_codex_session("session-ghostty")
+        .await
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.host_kind.as_deref(), Some("ghostty"));
+    assert_eq!(
+        session.host_app_bundle_id.as_deref(),
+        Some("com.mitchellh.ghostty")
+    );
+    assert_eq!(session.terminal_id.as_deref(), Some("terminal-42"));
+}
+
+#[tokio::test]
 async fn ingest_official_codex_user_prompt_as_task_started() {
     let storage = Storage::in_memory().await.expect("storage opens");
     let raw = serde_json::json!({
@@ -259,6 +290,9 @@ async fn ingest_official_codex_stop_as_task_completed() {
     assert_eq!(event.session_id.as_deref(), Some("session-official"));
     let notification = system_notification_from_event(&event).expect("completion notification");
     assert_eq!(notification.title, "Codex task completed");
+    assert_eq!(notification.session_id.as_deref(), Some("session-official"));
+    assert_eq!(notification.event_id, event.event_id);
+    assert_eq!(notification.kind, "task_completed");
 }
 
 #[tokio::test]
@@ -301,6 +335,9 @@ fn task_failure_creates_system_notification() {
 
     assert_eq!(notification.title, "Codex task failed");
     assert_eq!(notification.body, "Tests failed");
+    assert_eq!(notification.session_id.as_deref(), Some("session-1"));
+    assert_eq!(notification.event_id, "evt-failed");
+    assert_eq!(notification.kind, "task_failed");
 }
 
 #[tokio::test]

@@ -1,7 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-/usr/bin/curl \
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+payload="$(/bin/cat)"
+if enriched_payload="$(printf '%s' "$payload" | /usr/bin/env python3 "$ROOT_DIR/enrich-codex-hook.py")"; then
+  payload="$enriched_payload"
+fi
+
+printf '%s' "$payload" | /usr/bin/curl \
   --connect-timeout 1 \
   --max-time 2 \
   --silent \

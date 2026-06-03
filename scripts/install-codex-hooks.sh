@@ -5,10 +5,12 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 HOOK_DIR="$CODEX_HOME/hooks"
 HOOK_PATH="$HOOK_DIR/harness-bar-codex-hook"
+ENRICH_PATH="$HOOK_DIR/enrich-codex-hook.py"
 CONFIG_PATH="$CODEX_HOME/hooks.json"
 
 mkdir -p "$HOOK_DIR"
 install -m 755 "$ROOT_DIR/scripts/harness-bar-codex-hook" "$HOOK_PATH"
+install -m 755 "$ROOT_DIR/scripts/enrich-codex-hook.py" "$ENRICH_PATH"
 
 python3 - "$CONFIG_PATH" "$HOOK_PATH" <<'PY'
 import json

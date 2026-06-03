@@ -39,7 +39,7 @@ const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpda
     summaryResponse,
     visibilityHandlers,
     summaryUpdatedHandlers,
-    invokeMock: vi.fn(async () => summaryResponse),
+    invokeMock: vi.fn(async (_command?: string, _args?: unknown) => summaryResponse),
     listenMock: vi.fn(async (event: string, handler: (event: { payload: boolean }) => void) => {
       if (event === "harness-bar://popover-visibility") {
         visibilityHandlers.push(handler);
@@ -305,4 +305,50 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
   expect(screen.getByText("8dc8b75a")).toBeInTheDocument();
   expect(screen.getByText("59ab1337")).toBeInTheDocument();
   expect(screen.getByTestId("session-list")).toHaveClass("scrollable");
+});
+
+test("hides the popover before activating a session row", async () => {
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_app_summary") {
+      return {
+        ...summaryResponse,
+        sessionSummaries: [
+          {
+            sessionId: "session-clickable",
+            workspace: "/tmp/clickable",
+            startedAt: "2026-06-01T02:32:00Z",
+            endedAt: null,
+            activeSeconds: 120,
+            taskCount: 1,
+            status: "active",
+            hasIntervention: false,
+          },
+        ],
+      };
+    }
+    return summaryResponse;
+  });
+  render(<App />);
+
+  const row = await screen.findByRole("button", { name: /clickable/ });
+  expect(row.tagName).toBe("DIV");
+
+  fireEvent.click(row);
+
+  await waitFor(() => {
+    expect(invokeMock.mock.calls.slice(-2)).toEqual([
+      ["hide_popover"],
+      ["activate_agent_session", { sessionId: "session-clickable" }],
+    ]);
+  });
+
+  invokeMock.mockClear();
+  fireEvent.keyDown(row, { key: "Enter" });
+
+  await waitFor(() => {
+    expect(invokeMock.mock.calls).toEqual([
+      ["hide_popover"],
+      ["activate_agent_session", { sessionId: "session-clickable" }],
+    ]);
+  });
 });
