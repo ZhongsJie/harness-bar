@@ -1,9 +1,12 @@
+use crate::codex_tokens::{parse_codex_transcript_tokens, CodexTranscriptTokenUsage};
 use crate::models::{CodexHookEventType, UsageSource};
 use crate::providers::codex::parse_codex_status_snapshot;
 use crate::providers::codex_usage::{fetch_codex_cli_usage, CodexCliUsageSnapshot};
-use crate::storage::{Storage, StoredCodexEvent, StoredCodexSession};
+use crate::storage::{CodexTaskTokenRecord, Storage, StoredCodexEvent, StoredCodexSession};
 use chrono::{DateTime, Datelike, Duration, NaiveTime, Utc};
 use serde::Serialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use tauri::{AppHandle, State, Wry};
 
 const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
@@ -28,6 +31,7 @@ pub struct ProviderSummaryView {
     pub current_session_seconds: i64,
     pub session_count_this_week: i64,
     pub tasks_this_week: i64,
+    pub token_count_this_week: Option<i64>,
     pub active_seconds_this_week: i64,
     pub interventions_this_week: i64,
     pub average_task_seconds: i64,
@@ -63,6 +67,7 @@ pub struct SessionSummaryView {
     pub ended_at: Option<String>,
     pub active_seconds: i64,
     pub task_count: i64,
+    pub token_count: Option<i64>,
     pub status: String,
     pub has_intervention: bool,
 }
@@ -153,6 +158,13 @@ pub async fn build_app_summary_from_storage_and_cli_usage(
         .iter()
         .map(|session| session.task_count)
         .sum::<i64>();
+    let token_usage_by_session = token_usage_by_session(storage, &sessions).await?;
+    let token_count_this_week = sum_optional_tokens(
+        sessions
+            .iter()
+            .filter_map(|session| token_usage_by_session.get(&session.session_id))
+            .filter_map(|usage| usage.session_total_tokens),
+    );
     let interventions_this_week = sessions
         .iter()
         .map(|session| session.intervention_count)
@@ -215,6 +227,9 @@ pub async fn build_app_summary_from_storage_and_cli_usage(
             ended_at: session.ended_at.map(|dt| dt.to_rfc3339()),
             active_seconds: overlap_seconds(session, session.started_at, now, now),
             task_count: session.task_count,
+            token_count: token_usage_by_session
+                .get(&session.session_id)
+                .and_then(|usage| usage.session_total_tokens),
             status: session.status.clone(),
             has_intervention: session.intervention_count > 0,
         })
@@ -241,6 +256,7 @@ pub async fn build_app_summary_from_storage_and_cli_usage(
             current_session_seconds,
             session_count_this_week: sessions.len() as i64,
             tasks_this_week,
+            token_count_this_week,
             active_seconds_this_week: weekly_used_seconds,
             interventions_this_week,
             average_task_seconds,
@@ -316,6 +332,7 @@ fn fallback_app_summary() -> AppSummaryView {
             current_session_seconds: 3_180,
             session_count_this_week: 9,
             tasks_this_week: 42,
+            token_count_this_week: None,
             active_seconds_this_week: 66_960,
             interventions_this_week: 7,
             average_task_seconds: 1_560,
@@ -392,6 +409,64 @@ fn fallback_app_summary() -> AppSummaryView {
         ],
         session_summaries: vec![],
     }
+}
+
+async fn token_usage_by_session(
+    storage: &Storage,
+    sessions: &[StoredCodexSession],
+) -> anyhow::Result<HashMap<String, CodexTranscriptTokenUsage>> {
+    let mut usage_by_session = HashMap::new();
+    for session in sessions {
+        let events = storage
+            .list_codex_events_for_session(&session.session_id)
+            .await?;
+        let Some(transcript_path) = events.iter().find_map(transcript_path_from_event) else {
+            continue;
+        };
+        let Ok(usage) = parse_codex_transcript_tokens(&transcript_path) else {
+            continue;
+        };
+        let task_records = usage
+            .tasks
+            .iter()
+            .map(|task| CodexTaskTokenRecord {
+                turn_id: task.turn_id.clone(),
+                started_at: task.started_at,
+                completed_at: task.completed_at,
+                token_count: task.token_count,
+            })
+            .collect::<Vec<_>>();
+        storage
+            .upsert_codex_task_token_usages(&session.session_id, &task_records)
+            .await?;
+        usage_by_session.insert(session.session_id.clone(), usage);
+    }
+    Ok(usage_by_session)
+}
+
+fn transcript_path_from_event(event: &StoredCodexEvent) -> Option<PathBuf> {
+    string_field_recursive(&event.payload, "transcript_path").map(PathBuf::from)
+}
+
+fn string_field_recursive(value: &serde_json::Value, key: &str) -> Option<String> {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            value.as_object().and_then(|object| {
+                object
+                    .values()
+                    .find_map(|child| string_field_recursive(child, key))
+            })
+        })
+}
+
+fn sum_optional_tokens(tokens: impl Iterator<Item = i64>) -> Option<i64> {
+    let mut seen = false;
+    let total = tokens.inspect(|_| seen = true).sum::<i64>();
+    seen.then_some(total)
 }
 
 fn start_of_week(now: DateTime<Utc>) -> DateTime<Utc> {

@@ -18,6 +18,7 @@ export interface ProviderSummary {
   currentSessionSeconds: number;
   sessionCountThisWeek: number;
   tasksThisWeek: number;
+  tokenCountThisWeek: number | null;
   activeSecondsThisWeek: number;
   interventionsThisWeek: number;
   averageTaskSeconds: number;
@@ -47,6 +48,7 @@ export interface SessionSummary {
   endedAt: string | null;
   activeSeconds: number;
   taskCount: number;
+  tokenCount: number | null;
   status: string;
   hasIntervention: boolean;
 }

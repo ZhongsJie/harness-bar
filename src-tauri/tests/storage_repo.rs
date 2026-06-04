@@ -1,6 +1,7 @@
+use chrono::{TimeZone, Utc};
 use harness_bar::models::CodexHookEventType;
 use harness_bar::providers::codex::parse_codex_hook_event;
-use harness_bar::storage::Storage;
+use harness_bar::storage::{CodexTaskTokenRecord, Storage};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 #[tokio::test]
@@ -100,6 +101,48 @@ async fn duplicate_task_event_updates_session_count_once() {
         .expect("query succeeds")
         .expect("session exists");
     assert_eq!(session.task_count, 1);
+}
+
+#[tokio::test]
+async fn upserts_codex_task_token_usage_by_session_and_turn() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    storage
+        .upsert_codex_task_token_usages(
+            "session-1",
+            &[CodexTaskTokenRecord {
+                turn_id: "turn-1".to_owned(),
+                started_at: Utc.with_ymd_and_hms(2026, 6, 4, 9, 0, 0).unwrap(),
+                completed_at: Utc.with_ymd_and_hms(2026, 6, 4, 9, 2, 0).unwrap(),
+                token_count: 250,
+            }],
+        )
+        .await
+        .expect("initial upsert succeeds");
+    storage
+        .upsert_codex_task_token_usages(
+            "session-1",
+            &[CodexTaskTokenRecord {
+                turn_id: "turn-1".to_owned(),
+                started_at: Utc.with_ymd_and_hms(2026, 6, 4, 9, 0, 0).unwrap(),
+                completed_at: Utc.with_ymd_and_hms(2026, 6, 4, 9, 3, 0).unwrap(),
+                token_count: 420,
+            }],
+        )
+        .await
+        .expect("replacement upsert succeeds");
+
+    let usages = storage
+        .list_codex_task_token_usages("session-1")
+        .await
+        .expect("task tokens load");
+
+    assert_eq!(usages.len(), 1);
+    assert_eq!(usages[0].turn_id, "turn-1");
+    assert_eq!(usages[0].token_count, 420);
+    assert_eq!(
+        usages[0].completed_at.to_rfc3339(),
+        "2026-06-04T09:03:00+00:00"
+    );
 }
 
 #[tokio::test]

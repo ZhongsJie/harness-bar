@@ -41,6 +41,14 @@ pub struct StoredCodexEvent {
     pub payload: serde_json::Value,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexTaskTokenRecord {
+    pub turn_id: String,
+    pub started_at: DateTime<Utc>,
+    pub completed_at: DateTime<Utc>,
+    pub token_count: i64,
+}
+
 impl Storage {
     pub async fn in_memory() -> Result<Self> {
         let pool = SqlitePoolOptions::new()
@@ -112,8 +120,17 @@ impl Storage {
                 task_id TEXT,
                 payload TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS codex_task_token_usages (
+                session_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                completed_at TEXT NOT NULL,
+                token_count INTEGER NOT NULL,
+                PRIMARY KEY (session_id, turn_id)
+            );
             CREATE INDEX IF NOT EXISTS idx_codex_events_provider_time ON codex_events(provider_id, occurred_at);
             CREATE INDEX IF NOT EXISTS idx_codex_events_session ON codex_events(session_id);
+            CREATE INDEX IF NOT EXISTS idx_codex_task_token_usages_session ON codex_task_token_usages(session_id, started_at);
             "#
         )
         .execute(&self.pool)
@@ -396,6 +413,72 @@ impl Storage {
         rows.into_iter().map(row_to_event).collect()
     }
 
+    pub async fn list_codex_events_for_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<StoredCodexEvent>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT event_id, event_type, session_id, task_id, occurred_at, payload
+            FROM codex_events
+            WHERE provider_id = 'codex' AND session_id = ?
+            ORDER BY occurred_at DESC
+            "#,
+        )
+        .bind(session_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_event).collect()
+    }
+
+    pub async fn upsert_codex_task_token_usages(
+        &self,
+        session_id: &str,
+        usages: &[CodexTaskTokenRecord],
+    ) -> Result<()> {
+        for usage in usages {
+            sqlx::query(
+                r#"
+                INSERT INTO codex_task_token_usages
+                (session_id, turn_id, started_at, completed_at, token_count)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(session_id, turn_id) DO UPDATE SET
+                    started_at = excluded.started_at,
+                    completed_at = excluded.completed_at,
+                    token_count = excluded.token_count
+                "#,
+            )
+            .bind(session_id)
+            .bind(&usage.turn_id)
+            .bind(usage.started_at.to_rfc3339())
+            .bind(usage.completed_at.to_rfc3339())
+            .bind(usage.token_count)
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn list_codex_task_token_usages(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<CodexTaskTokenRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT turn_id, started_at, completed_at, token_count
+            FROM codex_task_token_usages
+            WHERE session_id = ?
+            ORDER BY started_at DESC
+            "#,
+        )
+        .bind(session_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_task_token_record).collect()
+    }
+
     pub async fn latest_codex_status_snapshot(&self) -> Result<Option<StoredCodexEvent>> {
         let row = sqlx::query(
             r#"
@@ -440,6 +523,19 @@ fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<StoredCodexSession> {
             .try_get::<Option<String>, _>("locator_captured_at")?
             .map(|value| DateTime::parse_from_rfc3339(&value).map(|dt| dt.with_timezone(&Utc)))
             .transpose()?,
+    })
+}
+
+fn row_to_task_token_record(row: sqlx::sqlite::SqliteRow) -> Result<CodexTaskTokenRecord> {
+    Ok(CodexTaskTokenRecord {
+        turn_id: row.try_get("turn_id")?,
+        started_at: DateTime::parse_from_rfc3339(row.try_get::<String, _>("started_at")?.as_str())?
+            .with_timezone(&Utc),
+        completed_at: DateTime::parse_from_rfc3339(
+            row.try_get::<String, _>("completed_at")?.as_str(),
+        )?
+        .with_timezone(&Utc),
+        token_count: row.try_get("token_count")?,
     })
 }
 

@@ -7,6 +7,7 @@ use harness_bar::providers::codex_usage::{
     CodexCliUsageSnapshot, CodexCreditsSnapshot, CodexRateLimitWindow,
 };
 use harness_bar::storage::Storage;
+use std::io::Write;
 
 #[tokio::test]
 async fn summarizes_codex_sessions_into_five_hour_and_weekly_windows() {
@@ -90,6 +91,85 @@ async fn summarizes_codex_sessions_into_five_hour_and_weekly_windows() {
     assert_eq!(summary.provider.model_label, "gpt-5.1-codex");
     assert_eq!(summary.weekly_usage[4].day, "Fri");
     assert_eq!(summary.weekly_usage[4].percent, 30.0);
+}
+
+#[tokio::test]
+async fn summary_uses_transcript_tokens_instead_of_task_counts() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let mut transcript = tempfile::NamedTempFile::new().expect("temp transcript");
+    write!(
+        transcript,
+        "{}\n{}\n{}\n{}\n",
+        serde_json::json!({
+            "timestamp": "2026-05-29T08:50:00Z",
+            "type": "event_msg",
+            "payload": {"type": "task_started", "turn_id": "turn-1"}
+        }),
+        serde_json::json!({
+            "timestamp": "2026-05-29T08:51:00Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "total_token_usage": {"total_tokens": 1200},
+                    "last_token_usage": {"total_tokens": 1200}
+                }
+            }
+        }),
+        serde_json::json!({
+            "timestamp": "2026-05-29T08:52:00Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "total_token_usage": {"total_tokens": 2500},
+                    "last_token_usage": {"total_tokens": 1300}
+                }
+            }
+        }),
+        serde_json::json!({
+            "timestamp": "2026-05-29T08:53:00Z",
+            "type": "event_msg",
+            "payload": {"type": "task_complete", "turn_id": "turn-1"}
+        })
+    )
+    .expect("write transcript");
+    record_event(
+        &storage,
+        serde_json::json!({
+            "event_id": "token-session-start",
+            "event_type": "task.started",
+            "occurred_at": "2026-05-29T08:50:00Z",
+            "session_id": "token-session",
+            "task_id": "turn-1",
+            "transcript_path": transcript.path().to_string_lossy()
+        }),
+    )
+    .await;
+
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let summary = build_app_summary_from_storage(&storage, now)
+        .await
+        .expect("summary builds");
+
+    assert_eq!(summary.provider.token_count_this_week, Some(2_500));
+    assert_eq!(summary.session_summaries.len(), 1);
+    assert_eq!(summary.session_summaries[0].token_count, Some(2_500));
+    let task_tokens = storage
+        .list_codex_task_token_usages("token-session")
+        .await
+        .expect("task token usages load");
+    assert_eq!(task_tokens.len(), 1);
+    assert_eq!(task_tokens[0].turn_id, "turn-1");
+    assert_eq!(task_tokens[0].token_count, 2_500);
+    assert_eq!(
+        task_tokens[0].started_at.to_rfc3339(),
+        "2026-05-29T08:50:00+00:00"
+    );
+    assert_eq!(
+        task_tokens[0].completed_at.to_rfc3339(),
+        "2026-05-29T08:53:00+00:00"
+    );
 }
 
 #[tokio::test]

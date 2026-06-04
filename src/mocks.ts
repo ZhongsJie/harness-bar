@@ -17,6 +17,7 @@ export const codexSummary: ProviderSummary = {
   currentSessionSeconds: 3180,
   sessionCountThisWeek: 9,
   tasksThisWeek: 42,
+  tokenCountThisWeek: 125_000,
   activeSecondsThisWeek: 66960,
   interventionsThisWeek: 7,
   averageTaskSeconds: 1560,

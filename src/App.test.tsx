@@ -22,6 +22,7 @@ const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpda
       currentSessionSeconds: 1200,
       sessionCountThisWeek: 5,
       tasksThisWeek: 42,
+      tokenCountThisWeek: 12_345,
       activeSecondsThisWeek: 66960,
       interventionsThisWeek: 7,
       averageTaskSeconds: 1560,
@@ -249,6 +250,7 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
         endedAt: null,
         activeSeconds: 120,
         taskCount: 1,
+        tokenCount: 2_500,
         status: "active",
         hasIntervention: false,
       },
@@ -259,6 +261,7 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
         endedAt: null,
         activeSeconds: 180,
         taskCount: 2,
+        tokenCount: 10,
         status: "active",
         hasIntervention: false,
       },
@@ -269,6 +272,7 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
         endedAt: null,
         activeSeconds: 240,
         taskCount: 3,
+        tokenCount: 10_000_000,
         status: "active",
         hasIntervention: false,
       },
@@ -279,6 +283,7 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
         endedAt: "2026-06-01T02:31:00Z",
         activeSeconds: 60,
         taskCount: 1,
+        tokenCount: null,
         status: "ended",
         hasIntervention: false,
       },
@@ -289,6 +294,7 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
         endedAt: null,
         activeSeconds: 60,
         taskCount: 1,
+        tokenCount: null,
         status: "waiting",
         hasIntervention: true,
       },
@@ -306,6 +312,24 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
   expect(screen.getByText("019e6df4")).toBeInTheDocument();
   expect(screen.getByText("8dc8b75a")).toBeInTheDocument();
   expect(screen.getByText("59ab1337")).toBeInTheDocument();
+  expect(
+    screen.getByText((_, element) =>
+      element?.classList.contains("sessionMeta") === true &&
+      element.textContent?.startsWith("2.5K tokens"),
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText((_, element) =>
+      element?.classList.contains("sessionMeta") === true &&
+      element.textContent?.startsWith("10 tokens"),
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText((_, element) =>
+      element?.classList.contains("sessionMeta") === true &&
+      element.textContent?.startsWith("10.0M tokens"),
+    ),
+  ).toBeInTheDocument();
   expect(screen.getByTestId("session-list")).toHaveClass("scrollable");
 });
 
@@ -323,6 +347,7 @@ test("hides the popover before activating a session row", async () => {
             endedAt: null,
             activeSeconds: 120,
             taskCount: 1,
+            tokenCount: null,
             status: "active",
             hasIntervention: false,
           },

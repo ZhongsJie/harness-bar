@@ -71,6 +71,13 @@ function formatDuration(seconds: number): string {
   return formatHours(seconds);
 }
 
+function formatTokens(tokens: number | null): string {
+  if (tokens === null) return "-- tokens";
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M tokens`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}K tokens`;
+  return `${tokens} tokens`;
+}
+
 function formatResetLabel(resetAt: string | null, fallback: string): string {
   if (!resetAt) return fallback;
   return `Resets ${new Date(resetAt).toLocaleString(undefined, {
@@ -292,8 +299,8 @@ export function App() {
           <span>current</span>
         </div>
         <div>
-          <strong>{provider.tasksThisWeek}</strong>
-          <span>tasks</span>
+          <strong>{formatTokens(provider.tokenCountThisWeek)}</strong>
+          <span>tokens</span>
         </div>
       </section>
 
@@ -329,7 +336,7 @@ export function App() {
                   {shortSessionLabel(session.sessionId)}
                 </span>
                 <span className="sessionMeta">
-                  {session.taskCount} tasks &middot; {formatDuration(session.activeSeconds)}
+                  {formatTokens(session.tokenCount)} &middot; {formatDuration(session.activeSeconds)}
                 </span>
                 <span className={`sessionStatus ${session.status}`}>
                   {sessionStatusLabel(session.status)}
