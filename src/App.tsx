@@ -81,6 +81,20 @@ function formatResetLabel(resetAt: string | null, fallback: string): string {
   })}`;
 }
 
+function formatResetValue(resetAt: string | null): string {
+  if (!resetAt) return "unknown";
+  return new Date(resetAt).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function remainingPercent(usedPercent: number): number {
+  return Math.max(0, Math.min(100, Math.round((100 - usedPercent) * 10) / 10));
+}
+
 function statusLabel(status: ProviderSummary["status"]): string {
   if (status === "waiting") return "Waiting for input";
   if (status === "degraded") return "Codex degraded";
@@ -192,6 +206,11 @@ export function App() {
   );
   const displayUsagePercent =
     provider.usagePercent ?? provider.fiveHourUsagePercent;
+  const displayRemainingPercent = remainingPercent(displayUsagePercent);
+  const weeklyRemainingPercent =
+    provider.weeklyUsagePercent === null
+      ? null
+      : remainingPercent(provider.weeklyUsagePercent);
 
   return (
     <main className="popover">
@@ -219,19 +238,16 @@ export function App() {
 
       <section className="usageCard">
         <div>
-          <h2>Agentic usage</h2>
+          <h2>Agentic remaining</h2>
           <p className="usageValue">
-            {displayUsagePercent}% <span>used</span>
-          </p>
-          <p className="muted">
-            {formatHours(provider.fiveHourUsedSeconds)} / {formatHours(provider.fiveHourLimitSeconds)} this window
+            {displayRemainingPercent}% <span>remaining</span>
           </p>
           <p className="note">
             <Info size={14} /> {formatResetLabel(provider.fiveHourResetAt, provider.resetLabel)}
           </p>
-          {provider.weeklyUsagePercent !== null && (
+          {weeklyRemainingPercent !== null && (
             <p className="note weeklyNote">
-              Weekly usage <strong>{provider.weeklyUsagePercent}%</strong>
+              Weekly remaining <strong>{weeklyRemainingPercent}%</strong>
               {provider.weeklyResetAt && (
                 <> &middot; {formatResetLabel(provider.weeklyResetAt, "")}</>
               )}
@@ -241,9 +257,9 @@ export function App() {
         <div
           aria-label="Agentic usage ring"
           className="ring"
-          style={{ "--percent": displayUsagePercent } as React.CSSProperties}
+          style={{ "--percent": displayRemainingPercent } as React.CSSProperties}
         >
-          <span>{displayUsagePercent}%</span>
+          <span>{displayRemainingPercent}%</span>
         </div>
       </section>
 
@@ -254,7 +270,7 @@ export function App() {
             <div className="barSlot" key={day.day}>
               <div
                 className={`bar ${day.source}`}
-                style={{ height: `${day.percent}%` }}
+                style={{ height: `${remainingPercent(day.percent)}%` }}
               />
               <span>{day.day}</span>
             </div>
@@ -268,8 +284,8 @@ export function App() {
           <span>sessions</span>
         </div>
         <div>
-          <strong>{formatHours(provider.fiveHourUsedSeconds)}</strong>
-          <span>5h used</span>
+          <strong>{formatResetValue(provider.fiveHourResetAt)}</strong>
+          <span>reset</span>
         </div>
         <div>
           <strong>{formatDuration(provider.currentSessionSeconds)}</strong>

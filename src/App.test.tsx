@@ -94,16 +94,17 @@ test("renders waiting badge from app summary command", async () => {
   expect(screen.getByText("Codex")).toBeInTheDocument();
 });
 
-test("uses status usage percent for the usage ring", async () => {
+test("uses remaining percent for the usage ring", async () => {
   render(<App />);
 
   const ring = await screen.findByLabelText("Agentic usage ring");
 
-  expect(ring).toHaveStyle({ "--percent": "68" });
-  expect(ring).toHaveTextContent("68%");
+  expect(ring).toHaveStyle({ "--percent": "32" });
+  expect(ring).toHaveTextContent("32%");
+  expect(screen.getByText("remaining")).toBeInTheDocument();
 });
 
-test("renders local reset times and weekly quota usage", async () => {
+test("renders local reset times and weekly quota remaining", async () => {
   render(<App />);
 
   const fiveHourReset = new Date("2026-06-01T02:32:00Z").toLocaleString(undefined, {
@@ -120,11 +121,12 @@ test("renders local reset times and weekly quota usage", async () => {
   });
 
   expect(await screen.findByText(`Resets ${fiveHourReset}`)).toBeInTheDocument();
+  expect(screen.queryByText("2.0h / 5.0h this window")).not.toBeInTheDocument();
   const weeklyNote = screen.getByText((_, element) =>
     element?.classList.contains("weeklyNote") === true,
   );
-  expect(weeklyNote).toHaveTextContent(`Weekly usage 43% · Resets ${weeklyReset}`);
-  expect(screen.getByText("43%", { selector: ".weeklyNote strong" })).toBeInTheDocument();
+  expect(weeklyNote).toHaveTextContent(`Weekly remaining 57% · Resets ${weeklyReset}`);
+  expect(screen.getByText("57%", { selector: ".weeklyNote strong" })).toBeInTheDocument();
   expect(screen.queryByText("UTC fallback should not render")).not.toBeInTheDocument();
 });
 
