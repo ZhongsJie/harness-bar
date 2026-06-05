@@ -48,6 +48,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_app_summary,
             commands::hide_popover,
+            commands::quit_harness_bar,
             commands::activate_agent_session
         ])
         .run(tauri::generate_context!())

@@ -6,6 +6,15 @@ typedef void (*HarnessNotificationClickCallback)(const char *);
 static HarnessNotificationClickCallback harnessClickCallback = NULL;
 static id harnessNotificationDelegate = nil;
 
+static BOOL HarnessNotificationsCanUseUserNotifications(void) {
+    NSString *bundleIdentifier = [[NSBundle mainBundle] bundleIdentifier];
+    if (bundleIdentifier.length == 0) {
+        NSLog(@"[harness-bar] notifications skipped: current process is not an app bundle");
+        return NO;
+    }
+    return YES;
+}
+
 @interface HarnessNotificationDelegate : NSObject <UNUserNotificationCenterDelegate>
 @end
 
@@ -31,6 +40,9 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 
 void harness_notifications_init(HarnessNotificationClickCallback callback) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (!HarnessNotificationsCanUseUserNotifications()) {
+            return;
+        }
         harnessClickCallback = callback;
         harnessNotificationDelegate = [HarnessNotificationDelegate new];
         UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
@@ -61,6 +73,9 @@ void harness_notification_show(
     NSString *kindValue = [NSString stringWithUTF8String:kind];
 
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (!HarnessNotificationsCanUseUserNotifications()) {
+            return;
+        }
         UNMutableNotificationContent *content = [UNMutableNotificationContent new];
         content.title = titleValue;
         content.body = bodyValue;

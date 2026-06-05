@@ -4,15 +4,16 @@ import {
   AlertCircle,
   Bot,
   CheckCircle2,
-  ChevronDown,
   Code2,
   FileText,
-  Info,
   Plus,
-  Terminal,
+  Power,
+  Settings,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import appIconUrl from "./assets/app-icon.png";
+import codexIconUrl from "./assets/codex-official-icon.png";
 import type { ActivityItem, DailyUsage, ProviderSummary, SessionSummary } from "./types";
 
 export interface AppSummary {
@@ -56,6 +57,17 @@ const providerOptions = [
 
 const USAGE_REFRESH_INTERVAL_MS = 60_000;
 const HOOK_REFRESH_DEBOUNCE_MS = 250;
+const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
+  { day: "Mon", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+  { day: "Tue", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+  { day: "Wed", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+  { day: "Thu", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+  { day: "Fri", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+  { day: "Sat", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+  { day: "Sun", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+];
+const HEATMAP_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const HEATMAP_DAY_LABELS = new Set(["Tue", "Thu", "Sat"]);
 
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(1)}h`;
@@ -78,18 +90,33 @@ function formatTokens(tokens: number | null): string {
   return `${tokens} tokens`;
 }
 
-function formatResetLabel(resetAt: string | null, fallback: string): string {
-  if (!resetAt) return fallback;
-  return `Resets ${new Date(resetAt).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })}`;
+function formatCompactTokens(tokens: number | null): string {
+  if (tokens === null) return "--";
+  if (tokens >= 1_000_000) return `${formatCompactUnit(tokens / 1_000_000)}M`;
+  if (tokens >= 1_000) return `${formatCompactUnit(tokens / 1_000)}K`;
+  return `${tokens}`;
 }
 
-function formatResetValue(resetAt: string | null): string {
-  if (!resetAt) return "unknown";
+function formatCompactUnit(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
+}
+
+function formatRelativeReset(resetAt: string | null, fallback: string): string {
+  if (!resetAt) return fallback;
+  const diffMs = new Date(resetAt).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return "Resets soon";
+  const totalMinutes = Math.max(1, Math.round(diffMs / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `Resets in ${days}d ${hours}h`;
+  if (hours > 0) return `Resets in ${hours}h ${minutes}m`;
+  return `Resets in ${minutes}m`;
+}
+
+function formatSpecificReset(resetAt: string | null): string {
+  if (!resetAt) return "Reset time unknown";
   return new Date(resetAt).toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -109,12 +136,6 @@ function statusLabel(status: ProviderSummary["status"]): string {
   return "Codex active";
 }
 
-function sessionStatusLabel(status: string): string {
-  if (status === "waiting") return "needs input";
-  if (status === "ended") return "ended";
-  return "active";
-}
-
 function sessionWorkspaceLabel(workspace: string | null): string {
   if (!workspace) return "unknown";
   const parts = workspace.split("/");
@@ -125,8 +146,46 @@ function shortSessionLabel(sessionId: string): string {
   return sessionId.slice(0, 8);
 }
 
+function sessionSortValue(session: SessionSummary): number {
+  return new Date(session.startedAt).getTime() || 0;
+}
+
+function heatmapLevel(percent: number): number {
+  if (percent <= 8) return 0;
+  if (percent <= 22) return 1;
+  if (percent <= 42) return 2;
+  if (percent <= 64) return 3;
+  return 4;
+}
+
+function heatmapHourlyPercents(day: DailyUsage): number[] {
+  if (day.hourlyPercents?.length === 24) return day.hourlyPercents;
+  return HEATMAP_HOURS.map(() => day.percent);
+}
+
+function QuotaTooltip({
+  label,
+  message,
+}: {
+  label: string;
+  message: string;
+}) {
+  return (
+    <span className="quotaTooltip">
+      <button aria-label={label} className="quotaTooltipTrigger" type="button">
+        ?
+      </button>
+      <span className="quotaTooltipBubble" role="tooltip">
+        {message}
+      </span>
+    </span>
+  );
+}
+
 export function App() {
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
   const activateSession = useCallback(async (sessionId: string) => {
     setActivationMessage(null);
@@ -208,9 +267,15 @@ export function App() {
   }
 
   const { provider, weeklyUsage, recentActivity, sessionSummaries } = summary;
-  const liveSessionSummaries = sessionSummaries.filter(
-    (session) => session.status === "active" || session.status === "waiting",
-  );
+  const liveSessionSummaries = sessionSummaries
+    .filter((session) => session.status === "active" || session.status === "waiting")
+    .sort((left, right) => {
+      if (left.status !== right.status) {
+        return left.status === "waiting" ? -1 : 1;
+      }
+      return sessionSortValue(right) - sessionSortValue(left);
+    });
+  const visibleSessionSummaries = liveSessionSummaries.slice(0, 3);
   const displayUsagePercent =
     provider.usagePercent ?? provider.fiveHourUsagePercent;
   const displayRemainingPercent = remainingPercent(displayUsagePercent);
@@ -218,146 +283,161 @@ export function App() {
     provider.weeklyUsagePercent === null
       ? null
       : remainingPercent(provider.weeklyUsagePercent);
+  const weeklyTokenLabel = formatTokens(provider.tokenCountThisWeek);
+  const heatmapUsage = weeklyUsage.length > 0 ? weeklyUsage : EMPTY_WEEKLY_USAGE;
 
   return (
     <main className="popover">
-      <header className="header">
-        <h1>Harness Bar</h1>
-        <span className={`statusBadge ${provider.status}`}>
-          {statusLabel(provider.status)}
-        </span>
-      </header>
-
-      <section className="providerRow">
-        <button className="providerButton">
-          <Bot size={20} />
-          <span>{provider.name}</span>
-          <ChevronDown size={16} className="chevron" />
+      <section className="agentSwitcher" aria-label="Agent switcher">
+        <span className="agentEdgeHint">‹</span>
+        <button className="agentTab">
+          <span className="agentIcon">
+            <img alt="" src={codexIconUrl} />
+          </span>
+          <span className="agentName">{provider.name}</span>
+          <span className={`agentDot ${provider.status}`} />
+          <span className="agentStatus">{statusLabel(provider.status)}</span>
         </button>
         <button
-          className="iconButton"
+          className="agentAddButton"
           aria-label="Add provider"
           onClick={() => setIsProviderModalOpen(true)}
         >
-          <Plus size={20} />
+          <Plus size={15} />
         </button>
+        <span className="agentEdgeHint">›</span>
       </section>
 
-      <section className="usageCard">
-        <div>
-          <h2>Agentic remaining</h2>
-          <p className="usageValue">
-            {displayRemainingPercent}% <span>remaining</span>
-          </p>
-          <p className="note">
-            <Info size={14} /> {formatResetLabel(provider.fiveHourResetAt, provider.resetLabel)}
-          </p>
-          {weeklyRemainingPercent !== null && (
-            <p className="note weeklyNote">
-              Weekly remaining <strong>{weeklyRemainingPercent}%</strong>
-              {provider.weeklyResetAt && (
-                <> &middot; {formatResetLabel(provider.weeklyResetAt, "")}</>
-              )}
-            </p>
-          )}
-        </div>
-        <div
-          aria-label="Agentic usage ring"
-          className="ring"
-          style={{ "--percent": displayRemainingPercent } as React.CSSProperties}
-        >
-          <span>{displayRemainingPercent}%</span>
-        </div>
-      </section>
-
-      <section className="chartCard">
-        <h2>This week</h2>
-        <div className="chart">
-          {weeklyUsage.map((day) => (
-            <div className="barSlot" key={day.day}>
-              <div
-                className={`bar ${day.source}`}
-                style={{ height: `${remainingPercent(day.percent)}%` }}
-              />
-              <span>{day.day}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="metrics">
-        <div>
-          <strong>{provider.sessionCountThisWeek}</strong>
-          <span>sessions</span>
-        </div>
-        <div>
-          <strong>{formatResetValue(provider.fiveHourResetAt)}</strong>
-          <span>reset</span>
-        </div>
-        <div>
-          <strong>{formatDuration(provider.currentSessionSeconds)}</strong>
-          <span>current</span>
-        </div>
-        <div>
-          <strong>{formatTokens(provider.tokenCountThisWeek)}</strong>
-          <span>tokens</span>
-        </div>
-      </section>
-
-      {liveSessionSummaries.length > 0 && (
-        <section className="sessionCard">
-          <h2>Sessions</h2>
+      <section className="panelSection usageSection">
+        <div className="quotaBlock">
+          <div className="quotaHeader">
+            <span>5-hour</span>
+            <strong>{displayRemainingPercent}%</strong>
+          </div>
           <div
-            className={`sessionList ${liveSessionSummaries.length > 2 ? "scrollable" : ""}`}
-            data-testid="session-list"
+            aria-label="5-hour remaining capacity"
+            className={`quotaTrack ${displayRemainingPercent < 10 ? "low" : ""}`}
+            style={{ "--percent": displayRemainingPercent } as React.CSSProperties}
           >
-            {liveSessionSummaries.map((session) => (
-              <div
-                aria-label={`Open ${sessionWorkspaceLabel(session.workspace)} Codex session`}
-                className="sessionItem"
-                key={session.sessionId}
-                onClick={() => void activateSession(session.sessionId)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    void activateSession(session.sessionId);
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                title="Open Codex session"
-              >
-                <span className={`sessionDot ${session.status}`} />
-                <span className="sessionWorkspace">
-                  <Terminal size={12} />
-                  {sessionWorkspaceLabel(session.workspace)}
-                </span>
-                <span className="activitySession">
-                  {shortSessionLabel(session.sessionId)}
-                </span>
-                <span className="sessionMeta">
-                  {formatTokens(session.tokenCount)} &middot; {formatDuration(session.activeSeconds)}
-                </span>
-                <span className={`sessionStatus ${session.status}`}>
-                  {sessionStatusLabel(session.status)}
-                </span>
+            <span />
+          </div>
+          <p className="quotaReset">
+            {formatRelativeReset(provider.fiveHourResetAt, provider.resetLabel)}
+            <QuotaTooltip
+              label="5-hour reset details"
+              message={formatSpecificReset(provider.fiveHourResetAt)}
+            />
+          </p>
+        </div>
+        <div className="quotaBlock">
+          <div className="quotaHeader">
+            <span>Weekly</span>
+            <strong>{weeklyRemainingPercent ?? "--"}%</strong>
+          </div>
+          <div
+            aria-label="Weekly remaining capacity"
+            className={`quotaTrack ${weeklyRemainingPercent !== null && weeklyRemainingPercent < 10 ? "low" : ""}`}
+            style={{ "--percent": weeklyRemainingPercent ?? 0 } as React.CSSProperties}
+          >
+            <span />
+          </div>
+          <p className="quotaReset weeklyNote">
+            {formatRelativeReset(provider.weeklyResetAt, "Reset unknown")}
+            <QuotaTooltip
+              label="Weekly reset details"
+              message={formatSpecificReset(provider.weeklyResetAt)}
+            />
+          </p>
+        </div>
+      </section>
+
+      <section className="panelSection heatmapSection">
+        <div className="sectionTitle">
+          <h2>Weekly token activity</h2>
+        </div>
+        <div className="heatmap" aria-label="Weekly token activity heatmap">
+          <div className="heatmapAxis x">
+            {HEATMAP_HOURS.map((hour) => (
+              <span key={hour}>{hour % 6 === 0 ? `${hour.toString().padStart(2, "0")}` : ""}</span>
+            ))}
+          </div>
+          <div className="heatmapGrid">
+            {heatmapUsage.map((day) => (
+              <div className="heatmapRow" key={day.day}>
+                <span className="heatmapDay">{HEATMAP_DAY_LABELS.has(day.day) ? day.day : ""}</span>
+                {heatmapHourlyPercents(day).map((percent, hour) => (
+                  <span
+                    aria-label={`${day.day} ${hour.toString().padStart(2, "0")} token intensity`}
+                    className={`heatmapCell level${heatmapLevel(percent)}`}
+                    key={`${day.day}-${hour}`}
+                  />
+                ))}
               </div>
             ))}
           </div>
-          {activationMessage && (
-            <p className="activationNotice" role="status">
-              {activationMessage}
-            </p>
-          )}
-        </section>
-      )}
+        </div>
+        <p className="heatmapSummary">
+          <strong>{weeklyTokenLabel}</strong> this week
+          <span>{provider.sessionCountThisWeek} sessions</span>
+        </p>
+      </section>
 
-      <section className="activityCard">
+      <section className="panelSection sessionSection">
+        <div className="sectionTitle">
+          <h2>Sessions</h2>
+          <span className="disclosureHint">›</span>
+        </div>
+        <div
+          className={`sessionList ${liveSessionSummaries.length > 3 ? "scrollable" : ""}`}
+          data-testid="session-list"
+        >
+          {visibleSessionSummaries.length === 0 && (
+            <div className="sessionEmpty">No active sessions</div>
+          )}
+          {visibleSessionSummaries.map((session) => (
+            <div
+              aria-label={`Open ${sessionWorkspaceLabel(session.workspace)} Codex session`}
+              className="sessionItem"
+              key={session.sessionId}
+              onClick={() => void activateSession(session.sessionId)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  void activateSession(session.sessionId);
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              title="Open Codex session"
+            >
+              <span className="sessionIdentity">
+                <span className="projectName">{sessionWorkspaceLabel(session.workspace)}</span>
+                <span className="sessionId">{shortSessionLabel(session.sessionId)}</span>
+              </span>
+              <span className="sessionTokens">{formatCompactTokens(session.tokenCount)}</span>
+              <span className="sessionDuration">{formatDuration(session.activeSeconds)}</span>
+              <span
+                aria-label={`${session.status} status`}
+                className={`sessionStatusDot ${session.status}`}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="sectionFooter">
+          <span>{liveSessionSummaries.length} sessions</span>
+          <button aria-label="View all sessions" type="button">View all</button>
+        </div>
+        {activationMessage && (
+          <p className="activationNotice" role="status">
+            {activationMessage}
+          </p>
+        )}
+      </section>
+
+      <section className="panelSection activitySection">
         <div className="sectionTitle">
           <h2>Recent activity</h2>
-          <button onClick={() => setIsActivityExpanded((expanded) => !expanded)}>
-            {isActivityExpanded ? "Collapse" : "View all"}
-          </button>
+          <span className="disclosureHint">›</span>
         </div>
         <div
           className={`activityList ${isActivityExpanded ? "expanded" : ""}`}
@@ -366,20 +446,28 @@ export function App() {
           {(isActivityExpanded ? recentActivity : recentActivity.slice(0, 3)).map((item) => (
             <div className="activityItem" key={item.id}>
               <span className={`activityIcon ${item.kind}`}>
-                {item.kind === "code" && <Code2 size={15} />}
-                {item.kind === "success" && <CheckCircle2 size={15} />}
-                {item.kind === "warning" && <AlertCircle size={15} />}
-                {item.kind === "review" && <FileText size={15} />}
+                {item.kind === "code" && <Code2 size={13} />}
+                {item.kind === "success" && <CheckCircle2 size={13} />}
+                {item.kind === "warning" && <AlertCircle size={13} />}
+                {item.kind === "review" && <FileText size={13} />}
               </span>
-              <span>{item.title}</span>
-              <span className="activitySession">{item.sessionLabel ?? "global"}</span>
-              <em>{item.occurredLabel}</em>
+              <span className="activityCopy">
+                <strong>{item.title}</strong>
+                <em>{item.sessionLabel ?? "global"}</em>
+              </span>
+              <span className="activityTime">{item.occurredLabel}</span>
             </div>
           ))}
         </div>
+        <div className="sectionFooter">
+          <span>{provider.tasksThisWeek} tasks</span>
+          <button onClick={() => setIsActivityExpanded((expanded) => !expanded)}>
+            {isActivityExpanded ? "Collapse" : "View all"}
+          </button>
+        </div>
       </section>
 
-      <section className="footerCard">
+      <section aria-label="Plan and model" className="panelSection planRow">
         <div>
           <span>Plan:</span>
           <strong>{provider.planLabel}</strong>
@@ -388,11 +476,74 @@ export function App() {
           <span>Model:</span>
           <strong>{provider.modelLabel}</strong>
         </div>
-        <div>
-          <span>Credits:</span>
-          <strong className="success">{provider.creditsLabel}</strong>
-        </div>
       </section>
+
+      <nav className="appMenu" aria-label="Application menu">
+        <button onClick={() => setIsAboutOpen(true)} type="button">About Harness Bar</button>
+        <button onClick={() => setIsSettingsOpen(true)} type="button">
+          <Settings size={13} />
+          Settings…
+        </button>
+        <button
+          aria-label="Quit Harness Bar ⌘Q"
+          onClick={() => void invoke("quit_harness_bar")}
+          type="button"
+        >
+          <Power size={13} />
+          <span>Quit Harness Bar</span>
+          <kbd>⌘Q</kbd>
+        </button>
+      </nav>
+
+      {isAboutOpen && (
+        <div className="modalOverlay">
+          <section aria-label="About Harness Bar" className="compactDialog" role="dialog">
+            <div className="modalHeader aboutHeader">
+              <button
+                aria-label="Close about dialog"
+                className="iconButton small"
+                onClick={() => setIsAboutOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="aboutApp">
+              <img alt="" src={appIconUrl} />
+              <div>
+                <strong>Harness Bar</strong>
+                <p>Monitor Codex usage, sessions, and intervention alerts from the macOS menu bar.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {isSettingsOpen && (
+        <div className="modalOverlay">
+          <section aria-label="Settings" className="compactDialog" role="dialog">
+            <div className="modalHeader">
+              <h2>Settings</h2>
+              <button
+                aria-label="Close settings dialog"
+                className="iconButton small"
+                onClick={() => setIsSettingsOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="settingsRows">
+              <div>
+                <span>Provider</span>
+                <strong>{provider.name}</strong>
+              </div>
+              <div>
+                <span>Notifications</span>
+                <strong>{provider.status === "waiting" ? "Waiting alerts on" : "Enabled"}</strong>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       {isProviderModalOpen && (
         <div className="modalOverlay">

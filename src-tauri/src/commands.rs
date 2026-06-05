@@ -3,7 +3,9 @@ use crate::models::{CodexHookEventType, UsageSource};
 use crate::providers::codex::parse_codex_status_snapshot;
 use crate::providers::codex_usage::{fetch_codex_cli_usage, CodexCliUsageSnapshot};
 use crate::storage::{CodexTaskTokenRecord, Storage, StoredCodexEvent, StoredCodexSession};
-use chrono::{DateTime, Datelike, Duration, NaiveTime, Utc};
+use chrono::{
+    DateTime, Datelike, Duration, FixedOffset, Local, NaiveTime, Offset, TimeZone, Timelike, Utc,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -45,6 +47,7 @@ pub struct ProviderSummaryView {
 pub struct DailyUsageView {
     pub day: String,
     pub percent: f64,
+    pub hourly_percents: Vec<f64>,
     pub source: String,
 }
 
@@ -106,6 +109,11 @@ pub fn hide_popover(app_handle: AppHandle<Wry>) {
 }
 
 #[tauri::command]
+pub fn quit_harness_bar(app_handle: AppHandle<Wry>) {
+    app_handle.exit(0);
+}
+
+#[tauri::command]
 pub async fn activate_agent_session(
     state: State<'_, AppState>,
     app_handle: AppHandle<Wry>,
@@ -123,12 +131,35 @@ pub async fn build_app_summary_from_storage(
     build_app_summary_from_storage_and_cli_usage(storage, now, None).await
 }
 
+pub async fn build_app_summary_from_storage_with_timezone(
+    storage: &Storage,
+    now: DateTime<Utc>,
+    timezone: FixedOffset,
+) -> anyhow::Result<AppSummaryView> {
+    build_app_summary_from_storage_and_cli_usage_for_timezone(storage, now, None, timezone).await
+}
+
 pub async fn build_app_summary_from_storage_and_cli_usage(
     storage: &Storage,
     now: DateTime<Utc>,
     cli_usage: Option<&CodexCliUsageSnapshot>,
 ) -> anyhow::Result<AppSummaryView> {
-    let week_start = start_of_week(now);
+    build_app_summary_from_storage_and_cli_usage_for_timezone(
+        storage,
+        now,
+        cli_usage,
+        local_timezone_offset(now),
+    )
+    .await
+}
+
+async fn build_app_summary_from_storage_and_cli_usage_for_timezone(
+    storage: &Storage,
+    now: DateTime<Utc>,
+    cli_usage: Option<&CodexCliUsageSnapshot>,
+    timezone: FixedOffset,
+) -> anyhow::Result<AppSummaryView> {
+    let week_start = start_of_week(now, timezone);
     let five_hour_start = now - Duration::seconds(FIVE_HOUR_LIMIT_SECONDS);
     let sessions = storage.list_codex_sessions_since(week_start).await?;
     let live_sessions: Vec<&StoredCodexSession> = sessions
@@ -287,7 +318,13 @@ pub async fn build_app_summary_from_storage_and_cli_usage(
                 })
                 .unwrap_or_else(|| "Not reported".to_owned()),
         },
-        weekly_usage: weekly_usage_from_sessions(&sessions, week_start, now),
+        weekly_usage: weekly_token_usage_from_sessions(
+            &sessions,
+            &token_usage_by_session,
+            week_start,
+            now,
+            timezone,
+        ),
         recent_activity: recent_events
             .iter()
             .filter_map(|event| activity_from_event(event, now))
@@ -344,36 +381,43 @@ fn fallback_app_summary() -> AppSummaryView {
             DailyUsageView {
                 day: "Mon".to_owned(),
                 percent: 52.0,
+                hourly_percents: fallback_hourly_percents(52.0),
                 source: "status".to_owned(),
             },
             DailyUsageView {
                 day: "Tue".to_owned(),
                 percent: 74.0,
+                hourly_percents: fallback_hourly_percents(74.0),
                 source: "hook".to_owned(),
             },
             DailyUsageView {
                 day: "Wed".to_owned(),
                 percent: 88.0,
+                hourly_percents: fallback_hourly_percents(88.0),
                 source: "status".to_owned(),
             },
             DailyUsageView {
                 day: "Thu".to_owned(),
                 percent: 72.0,
+                hourly_percents: fallback_hourly_percents(72.0),
                 source: "status".to_owned(),
             },
             DailyUsageView {
                 day: "Fri".to_owned(),
                 percent: 62.0,
+                hourly_percents: fallback_hourly_percents(62.0),
                 source: "hook".to_owned(),
             },
             DailyUsageView {
                 day: "Sat".to_owned(),
                 percent: 33.0,
+                hourly_percents: fallback_hourly_percents(33.0),
                 source: "estimated".to_owned(),
             },
             DailyUsageView {
                 day: "Sun".to_owned(),
                 percent: 16.0,
+                hourly_percents: fallback_hourly_percents(16.0),
                 source: "estimated".to_owned(),
             },
         ],
@@ -469,9 +513,19 @@ fn sum_optional_tokens(tokens: impl Iterator<Item = i64>) -> Option<i64> {
     seen.then_some(total)
 }
 
-fn start_of_week(now: DateTime<Utc>) -> DateTime<Utc> {
-    let date = now.date_naive() - Duration::days(now.weekday().num_days_from_monday() as i64);
-    DateTime::from_naive_utc_and_offset(date.and_time(NaiveTime::MIN), Utc)
+fn local_timezone_offset(now: DateTime<Utc>) -> FixedOffset {
+    now.with_timezone(&Local).offset().fix()
+}
+
+fn start_of_week(now: DateTime<Utc>, timezone: FixedOffset) -> DateTime<Utc> {
+    let local_now = now.with_timezone(&timezone);
+    let date =
+        local_now.date_naive() - Duration::days(local_now.weekday().num_days_from_monday() as i64);
+    timezone
+        .from_local_datetime(&date.and_time(NaiveTime::MIN))
+        .single()
+        .expect("fixed offset local midnight is unambiguous")
+        .with_timezone(&Utc)
 }
 
 fn overlap_seconds(
@@ -508,12 +562,64 @@ fn percent_used(used_seconds: i64, limit_seconds: i64) -> f64 {
         .round()
 }
 
-fn weekly_usage_from_sessions(
+fn weekly_token_usage_from_sessions(
     sessions: &[StoredCodexSession],
+    token_usage_by_session: &HashMap<String, CodexTranscriptTokenUsage>,
     week_start: DateTime<Utc>,
     now: DateTime<Utc>,
+    timezone: FixedOffset,
 ) -> Vec<DailyUsageView> {
     let labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let mut hourly_tokens = [[0_i64; 24]; 7];
+    let local_week_start = week_start.with_timezone(&timezone).date_naive();
+    for session in sessions {
+        let Some(usage) = token_usage_by_session.get(&session.session_id) else {
+            continue;
+        };
+        for task in &usage.tasks {
+            if task.completed_at < week_start || task.completed_at > now {
+                continue;
+            }
+            let local_completed_at = task.completed_at.with_timezone(&timezone);
+            let day_index = (local_completed_at.date_naive() - local_week_start).num_days();
+            if !(0..7).contains(&day_index) {
+                continue;
+            }
+            hourly_tokens[day_index as usize][local_completed_at.hour() as usize] +=
+                task.token_count;
+        }
+    }
+    let max_hourly_tokens = hourly_tokens
+        .iter()
+        .flat_map(|day| day.iter())
+        .copied()
+        .max()
+        .unwrap_or(0);
+    let max_daily_tokens = hourly_tokens
+        .iter()
+        .map(|day| day.iter().sum::<i64>())
+        .max()
+        .unwrap_or(0);
+
+    if max_hourly_tokens > 0 {
+        return labels
+            .iter()
+            .enumerate()
+            .map(|(index, day)| {
+                let day_tokens = hourly_tokens[index].iter().sum::<i64>();
+                DailyUsageView {
+                    day: (*day).to_owned(),
+                    percent: percent_used(day_tokens, max_daily_tokens),
+                    hourly_percents: hourly_tokens[index]
+                        .iter()
+                        .map(|tokens| percent_used(*tokens, max_hourly_tokens))
+                        .collect(),
+                    source: if day_tokens > 0 { "hook" } else { "estimated" }.to_owned(),
+                }
+            })
+            .collect();
+    }
+
     labels
         .iter()
         .enumerate()
@@ -528,6 +634,10 @@ fn weekly_usage_from_sessions(
             DailyUsageView {
                 day: (*day).to_owned(),
                 percent: percent_used(active_seconds, FIVE_HOUR_LIMIT_SECONDS),
+                hourly_percents: fallback_hourly_percents(percent_used(
+                    active_seconds,
+                    FIVE_HOUR_LIMIT_SECONDS,
+                )),
                 source: if active_seconds > 0 {
                     "hook"
                 } else {
@@ -537,6 +647,10 @@ fn weekly_usage_from_sessions(
             }
         })
         .collect()
+}
+
+fn fallback_hourly_percents(percent: f64) -> Vec<f64> {
+    vec![percent; 24]
 }
 
 fn status_text_from_event(event: &StoredCodexEvent) -> Option<&str> {

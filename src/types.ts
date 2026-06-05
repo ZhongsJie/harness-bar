@@ -30,6 +30,7 @@ export interface ProviderSummary {
 export interface DailyUsage {
   day: string;
   percent: number;
+  hourlyPercents?: number[];
   source: UsageSource;
 }
 

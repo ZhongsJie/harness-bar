@@ -93,21 +93,41 @@ test("renders waiting badge from app summary command", async () => {
 
   expect(await screen.findByText("Waiting for input")).toBeInTheDocument();
   expect(screen.getByText("Codex")).toBeInTheDocument();
+  expect(document.querySelector(".agentIcon img")).toBeInTheDocument();
 });
 
-test("uses remaining percent for the usage ring", async () => {
+test("uses remaining percent for quota progress bars", async () => {
   render(<App />);
 
-  const ring = await screen.findByLabelText("Agentic usage ring");
+  const fiveHourProgress = await screen.findByLabelText("5-hour remaining capacity");
+  const weeklyProgress = screen.getByLabelText("Weekly remaining capacity");
 
-  expect(ring).toHaveStyle({ "--percent": "32" });
-  expect(ring).toHaveTextContent("32%");
-  expect(screen.getByText("remaining")).toBeInTheDocument();
+  expect(fiveHourProgress).toHaveStyle({ "--percent": "32" });
+  expect(weeklyProgress).toHaveStyle({ "--percent": "57" });
+  expect(screen.getByText("5-hour")).toBeInTheDocument();
+  expect(screen.queryByText("5H")).not.toBeInTheDocument();
+  expect(screen.getByText("Weekly")).toBeInTheDocument();
+  expect(screen.queryByText("5-hour limit")).not.toBeInTheDocument();
+  expect(screen.queryByText("Weekly limit")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Usage" })).not.toBeInTheDocument();
 });
 
-test("renders local reset times and weekly quota remaining", async () => {
+test("renders relative reset labels and weekly quota remaining", async () => {
   render(<App />);
 
+  expect(await screen.findByText("Resets soon")).toBeInTheDocument();
+  expect(screen.queryByText("2.0h / 5.0h this window")).not.toBeInTheDocument();
+  const weeklyNote = screen.getByText((_, element) =>
+    element?.classList.contains("weeklyNote") === true,
+  );
+  expect(weeklyNote).toHaveTextContent("Resets in");
+  expect(weeklyNote).not.toHaveTextContent("Weekly remaining");
+  expect(weeklyNote).not.toHaveTextContent("57%");
+  expect(screen.queryByText("UTC fallback should not render")).not.toBeInTheDocument();
+});
+
+test("renders floating reset detail tooltips for quota reset help", async () => {
+  render(<App />);
   const fiveHourReset = new Date("2026-06-01T02:32:00Z").toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -121,14 +141,39 @@ test("renders local reset times and weekly quota remaining", async () => {
     minute: "2-digit",
   });
 
-  expect(await screen.findByText(`Resets ${fiveHourReset}`)).toBeInTheDocument();
-  expect(screen.queryByText("2.0h / 5.0h this window")).not.toBeInTheDocument();
-  const weeklyNote = screen.getByText((_, element) =>
-    element?.classList.contains("weeklyNote") === true,
-  );
-  expect(weeklyNote).toHaveTextContent(`Weekly remaining 57% · Resets ${weeklyReset}`);
-  expect(screen.getByText("57%", { selector: ".weeklyNote strong" })).toBeInTheDocument();
-  expect(screen.queryByText("UTC fallback should not render")).not.toBeInTheDocument();
+  expect(await screen.findByLabelText("5-hour reset details")).toBeInTheDocument();
+  expect(screen.getByLabelText("Weekly reset details")).toBeInTheDocument();
+  expect(screen.getByText(fiveHourReset)).toHaveClass("quotaTooltipBubble");
+  expect(screen.getByText(weeklyReset)).toHaveClass("quotaTooltipBubble");
+  expect(screen.queryByText(/quota resets/)).not.toBeInTheDocument();
+});
+
+test("renders weekly token activity as 24 hourly cells with sparse day labels", async () => {
+  invokeMock.mockResolvedValueOnce({
+    ...summaryResponse,
+    weeklyUsage: [
+      { day: "Mon", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+      { day: "Tue", percent: 100, hourlyPercents: Array.from({ length: 24 }, (_, hour) => hour === 8 ? 100 : 0), source: "hook" },
+      { day: "Wed", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+      { day: "Thu", percent: 50, hourlyPercents: Array.from({ length: 24 }, (_, hour) => hour === 13 ? 50 : 0), source: "hook" },
+      { day: "Fri", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+      { day: "Sat", percent: 25, hourlyPercents: Array.from({ length: 24 }, (_, hour) => hour === 21 ? 25 : 0), source: "hook" },
+      { day: "Sun", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
+    ],
+  });
+
+  render(<App />);
+
+  expect(await screen.findByLabelText("Tue 08 token intensity")).toHaveClass("level4");
+  expect(screen.getAllByLabelText(/token intensity/)).toHaveLength(168);
+  expect(screen.getAllByText("5 sessions")).toHaveLength(1);
+  expect(screen.getByText("Tue")).toBeInTheDocument();
+  expect(screen.getByText("Thu")).toBeInTheDocument();
+  expect(screen.getByText("Sat")).toBeInTheDocument();
+  expect(screen.queryByText("Mon")).not.toBeInTheDocument();
+  expect(screen.queryByText("Wed")).not.toBeInTheDocument();
+  expect(screen.queryByText("Fri")).not.toBeInTheDocument();
+  expect(screen.queryByText("Sun")).not.toBeInTheDocument();
 });
 
 test("opens provider modal and shows codex configured", async () => {
@@ -140,6 +185,27 @@ test("opens provider modal and shows codex configured", async () => {
   expect(screen.getByText("AI coding agent by OpenAI")).toBeInTheDocument();
   expect(screen.getByText("Configured")).toBeInTheDocument();
   expect(screen.getAllByText("Coming soon").length).toBeGreaterThan(0);
+});
+
+test("renders plan model information and native-style application menu actions", async () => {
+  render(<App />);
+
+  expect(await screen.findByLabelText("Plan and model")).toHaveTextContent("ChatGPT Plus");
+  expect(screen.getByLabelText("Plan and model")).toHaveTextContent("GPT-5.1-Codex");
+
+  fireEvent.click(screen.getByRole("button", { name: "About Harness Bar" }));
+  expect(await screen.findByRole("dialog", { name: "About Harness Bar" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Close about dialog").parentElement).toHaveClass("aboutHeader");
+  expect(screen.getByRole("dialog", { name: "About Harness Bar" }).querySelector(".aboutApp img")).toBeInTheDocument();
+  expect(screen.getByText("Monitor Codex usage, sessions, and intervention alerts from the macOS menu bar.")).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Close about dialog"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Settings…" }));
+  expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Close settings dialog"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Quit Harness Bar ⌘Q" }));
+  expect(invokeMock).toHaveBeenCalledWith("quit_harness_bar");
 });
 
 test("refreshes immediately on show and every minute while visible", async () => {
@@ -239,7 +305,7 @@ test("expands recent activity into a scrollable list and collapses it again", as
   expect(screen.queryByText("Activity four")).not.toBeInTheDocument();
 });
 
-test("shows active and waiting sessions with short ids in a two-row scrollable list", async () => {
+test("shows waiting first and caps visible sessions at three rows", async () => {
   invokeMock.mockResolvedValueOnce({
     ...summaryResponse,
     sessionSummaries: [
@@ -303,33 +369,34 @@ test("shows active and waiting sessions with short ids in a two-row scrollable l
 
   render(<App />);
 
-  expect(await screen.findByText("alpha")).toBeInTheDocument();
+  expect(await screen.findByText("waiting")).toBeInTheDocument();
+  expect(screen.queryByText("alpha")).not.toBeInTheDocument();
   expect(screen.getByText("beta")).toBeInTheDocument();
   expect(screen.getByText("gamma")).toBeInTheDocument();
   expect(screen.queryByText("ended")).not.toBeInTheDocument();
-  expect(screen.getByText("waiting")).toBeInTheDocument();
-  expect(screen.getByText("needs input")).toBeInTheDocument();
-  expect(screen.getByText("019e6df4")).toBeInTheDocument();
+  expect(screen.queryByText("needs input")).not.toBeInTheDocument();
+  expect(screen.queryByText("019e6df4")).not.toBeInTheDocument();
   expect(screen.getByText("8dc8b75a")).toBeInTheDocument();
   expect(screen.getByText("59ab1337")).toBeInTheDocument();
+  expect(screen.getByText("waiting-")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /waiting/ })).toHaveTextContent(/^waitingwaiting-/);
+  expect(screen.getByRole("button", { name: /beta/ })).toHaveTextContent(/^beta8dc8b75a/);
+  expect(screen.getByRole("button", { name: /beta/ }).lastElementChild).toHaveClass("sessionStatusDot");
+  expect(screen.getByText("4 sessions")).toBeInTheDocument();
   expect(
     screen.getByText((_, element) =>
-      element?.classList.contains("sessionMeta") === true &&
-      element.textContent?.startsWith("2.5K tokens"),
+      element?.classList.contains("sessionTokens") === true &&
+      element.textContent === "10",
     ),
   ).toBeInTheDocument();
   expect(
     screen.getByText((_, element) =>
-      element?.classList.contains("sessionMeta") === true &&
-      element.textContent?.startsWith("10 tokens"),
+      element?.classList.contains("sessionTokens") === true &&
+      element.textContent === "10M",
     ),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText((_, element) =>
-      element?.classList.contains("sessionMeta") === true &&
-      element.textContent?.startsWith("10.0M tokens"),
-    ),
-  ).toBeInTheDocument();
+  expect(screen.getByLabelText("waiting status")).toHaveClass("waiting");
+  expect(screen.getAllByLabelText("active status")).toHaveLength(2);
   expect(screen.getByTestId("session-list")).toHaveClass("scrollable");
 });
 

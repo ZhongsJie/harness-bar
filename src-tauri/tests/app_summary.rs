@@ -1,6 +1,7 @@
-use chrono::{TimeZone, Utc};
+use chrono::{FixedOffset, TimeZone, Utc};
 use harness_bar::commands::{
     build_app_summary_from_storage, build_app_summary_from_storage_and_cli_usage,
+    build_app_summary_from_storage_with_timezone,
 };
 use harness_bar::providers::codex::parse_codex_hook_event;
 use harness_bar::providers::codex_usage::{
@@ -77,9 +78,13 @@ async fn summarizes_codex_sessions_into_five_hour_and_weekly_windows() {
     .await;
 
     let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
-    let summary = build_app_summary_from_storage(&storage, now)
-        .await
-        .expect("summary builds");
+    let summary = build_app_summary_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(0).unwrap(),
+    )
+    .await
+    .expect("summary builds");
 
     assert_eq!(summary.provider.five_hour_used_seconds, 5_400);
     assert_eq!(summary.provider.weekly_used_seconds, 5_400);
@@ -91,6 +96,64 @@ async fn summarizes_codex_sessions_into_five_hour_and_weekly_windows() {
     assert_eq!(summary.provider.model_label, "gpt-5.1-codex");
     assert_eq!(summary.weekly_usage[4].day, "Fri");
     assert_eq!(summary.weekly_usage[4].percent, 30.0);
+}
+
+#[tokio::test]
+async fn weekly_token_activity_buckets_transcript_tokens_in_local_timezone() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let mut transcript = tempfile::NamedTempFile::new().expect("temp transcript");
+    write!(
+        transcript,
+        "{}\n{}\n{}\n",
+        serde_json::json!({
+            "timestamp": "2026-05-31T16:05:00Z",
+            "type": "event_msg",
+            "payload": {"type": "task_started", "turn_id": "local-turn"}
+        }),
+        serde_json::json!({
+            "timestamp": "2026-05-31T16:08:00Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "total_token_usage": {"total_tokens": 900},
+                    "last_token_usage": {"total_tokens": 900}
+                }
+            }
+        }),
+        serde_json::json!({
+            "timestamp": "2026-05-31T16:10:00Z",
+            "type": "event_msg",
+            "payload": {"type": "task_complete", "turn_id": "local-turn"}
+        })
+    )
+    .expect("write transcript");
+    record_event(
+        &storage,
+        serde_json::json!({
+            "event_id": "local-token-session-start",
+            "event_type": "task.started",
+            "occurred_at": "2026-05-31T16:05:00Z",
+            "session_id": "local-token-session",
+            "task_id": "local-turn",
+            "transcript_path": transcript.path().to_string_lossy()
+        }),
+    )
+    .await;
+
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 1, 0, 0).unwrap();
+    let summary = build_app_summary_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(8 * 60 * 60).unwrap(),
+    )
+    .await
+    .expect("summary builds");
+
+    assert_eq!(summary.weekly_usage[0].day, "Mon");
+    assert_eq!(summary.weekly_usage[0].hourly_percents[0], 100.0);
+    assert_eq!(summary.weekly_usage[6].day, "Sun");
+    assert_eq!(summary.weekly_usage[6].hourly_percents[16], 0.0);
 }
 
 #[tokio::test]
@@ -148,11 +211,20 @@ async fn summary_uses_transcript_tokens_instead_of_task_counts() {
     .await;
 
     let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
-    let summary = build_app_summary_from_storage(&storage, now)
-        .await
-        .expect("summary builds");
+    let summary = build_app_summary_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(0).unwrap(),
+    )
+    .await
+    .expect("summary builds");
 
     assert_eq!(summary.provider.token_count_this_week, Some(2_500));
+    assert_eq!(summary.weekly_usage[4].day, "Fri");
+    assert_eq!(summary.weekly_usage[4].percent, 100.0);
+    assert_eq!(summary.weekly_usage[4].hourly_percents.len(), 24);
+    assert_eq!(summary.weekly_usage[4].hourly_percents[8], 100.0);
+    assert_eq!(summary.weekly_usage[4].source, "hook");
     assert_eq!(summary.session_summaries.len(), 1);
     assert_eq!(summary.session_summaries[0].token_count, Some(2_500));
     let task_tokens = storage
