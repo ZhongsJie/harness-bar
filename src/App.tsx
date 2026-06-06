@@ -149,7 +149,7 @@ function shortSessionLabel(sessionId: string): string {
 }
 
 function sessionSortValue(session: SessionSummary): number {
-  return new Date(session.startedAt).getTime() || 0;
+  return new Date(session.latestEventAt || session.startedAt).getTime() || 0;
 }
 
 function heatmapLevel(percent: number): number {

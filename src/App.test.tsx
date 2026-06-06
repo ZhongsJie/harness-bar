@@ -322,6 +322,7 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
         workspace: "/tmp/alpha",
         startedAt: "2026-06-01T02:32:00Z",
         endedAt: null,
+        latestEventAt: "2026-06-01T02:36:00Z",
         activeSeconds: 120,
         taskCount: 1,
         tokenCount: 2_500,
@@ -333,6 +334,7 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
         workspace: "/tmp/beta",
         startedAt: "2026-06-01T02:33:00Z",
         endedAt: null,
+        latestEventAt: "2026-06-01T02:33:30Z",
         activeSeconds: 180,
         taskCount: 2,
         tokenCount: 10,
@@ -344,6 +346,7 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
         workspace: "/tmp/gamma",
         startedAt: "2026-06-01T02:34:00Z",
         endedAt: null,
+        latestEventAt: "2026-06-01T02:34:30Z",
         activeSeconds: 240,
         taskCount: 3,
         tokenCount: 10_000_000,
@@ -355,6 +358,7 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
         workspace: "/tmp/ended",
         startedAt: "2026-06-01T02:30:00Z",
         endedAt: "2026-06-01T02:31:00Z",
+        latestEventAt: "2026-06-01T02:31:00Z",
         activeSeconds: 60,
         taskCount: 1,
         tokenCount: null,
@@ -366,6 +370,7 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
         workspace: "/tmp/waiting",
         startedAt: "2026-06-01T02:35:00Z",
         endedAt: null,
+        latestEventAt: "2026-06-01T02:35:30Z",
         activeSeconds: 60,
         taskCount: 1,
         tokenCount: null,
@@ -378,23 +383,23 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
   render(<App />);
 
   expect(await screen.findByText("waiting")).toBeInTheDocument();
-  expect(screen.queryByText("alpha")).not.toBeInTheDocument();
-  expect(screen.getByText("beta")).toBeInTheDocument();
+  expect(screen.getByText("alpha")).toBeInTheDocument();
   expect(screen.getByText("gamma")).toBeInTheDocument();
+  expect(screen.queryByText("beta")).not.toBeInTheDocument();
   expect(screen.queryByText("ended")).not.toBeInTheDocument();
   expect(screen.queryByText("needs input")).not.toBeInTheDocument();
-  expect(screen.queryByText("019e6df4")).not.toBeInTheDocument();
-  expect(screen.getByText("8dc8b75a")).toBeInTheDocument();
+  expect(screen.getByText("019e6df4")).toBeInTheDocument();
+  expect(screen.queryByText("8dc8b75a")).not.toBeInTheDocument();
   expect(screen.getByText("59ab1337")).toBeInTheDocument();
   expect(screen.getByText("waiting-")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /waiting/ })).toHaveTextContent(/^waitingwaiting-/);
-  expect(screen.getByRole("button", { name: /beta/ })).toHaveTextContent(/^beta8dc8b75a/);
-  expect(screen.getByRole("button", { name: /beta/ }).lastElementChild).toHaveClass("sessionStatusDot");
+  expect(screen.getByRole("button", { name: /alpha/ })).toHaveTextContent(/^alpha019e6df4/);
+  expect(screen.getByRole("button", { name: /alpha/ }).lastElementChild).toHaveClass("sessionStatusDot");
   expect(screen.getByText("4 sessions")).toBeInTheDocument();
   expect(
     screen.getByText((_, element) =>
       element?.classList.contains("sessionTokens") === true &&
-      element.textContent === "10",
+      element.textContent === "2.5K",
     ),
   ).toBeInTheDocument();
   expect(
@@ -420,6 +425,7 @@ test("hides the popover before activating a session row", async () => {
             workspace: "/tmp/clickable",
             startedAt: "2026-06-01T02:32:00Z",
             endedAt: null,
+            latestEventAt: "2026-06-01T02:32:00Z",
             activeSeconds: 120,
             taskCount: 1,
             tokenCount: null,

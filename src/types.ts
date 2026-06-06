@@ -47,6 +47,7 @@ export interface SessionSummary {
   workspace: string | null;
   startedAt: string;
   endedAt: string | null;
+  latestEventAt: string;
   activeSeconds: number;
   taskCount: number;
   tokenCount: number | null;
