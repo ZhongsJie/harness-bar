@@ -450,6 +450,33 @@ test("opens remaining sessions panel on overflow footer hover", async () => {
   expect(panel).not.toHaveTextContent("project-3");
 });
 
+test("keeps remaining sessions panel open from keyboard", async () => {
+  invokeMock.mockResolvedValue({
+    ...summaryResponse,
+    sessionSummaries: Array.from({ length: 4 }, (_, index) => ({
+      sessionId: `keyboard-session-${index + 1}`,
+      workspace: `/tmp/keyboard-${index + 1}`,
+      startedAt: `2026-06-01T02:3${index}:00Z`,
+      endedAt: null,
+      latestEventAt: `2026-06-01T02:4${index}:00Z`,
+      activeSeconds: 120 + index,
+      taskCount: 1,
+      tokenCount: 1000 * (index + 1),
+      status: "active",
+      hasIntervention: false,
+    })),
+  });
+
+  render(<App />);
+
+  const trigger = await screen.findByRole("button", { name: "View remaining 1 sessions" });
+
+  fireEvent.focus(trigger);
+  fireEvent.keyDown(trigger, { key: "Enter" });
+
+  expect(await screen.findByTestId("session-overflow-panel")).toBeInTheDocument();
+});
+
 test("hides the popover before activating a session row", async () => {
   (invokeMock as unknown as { mockImplementation: (fn: (command?: string) => Promise<unknown>) => void })
     .mockImplementation(async (command?: string) => {

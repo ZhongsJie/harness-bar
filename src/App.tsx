@@ -332,6 +332,7 @@ export function App() {
     isAboutOpen,
     isSettingsOpen,
     isActivityExpanded,
+    isSessionOverflowOpen,
     activationMessage,
   ]);
 
@@ -530,7 +531,7 @@ export function App() {
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                setIsSessionOverflowOpen((isOpen) => !isOpen);
+                setIsSessionOverflowOpen(true);
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 closeSessionOverflow();
