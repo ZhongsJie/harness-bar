@@ -346,6 +346,8 @@ export function App() {
       return sessionSortValue(right) - sessionSortValue(left);
     });
   const visibleSessionSummaries = liveSessionSummaries.slice(0, 3);
+  const overflowSessionSummaries = liveSessionSummaries.slice(3);
+  const overflowSessionCount = overflowSessionSummaries.length;
   const displayUsagePercent =
     provider.usagePercent ?? provider.fiveHourUsagePercent;
   const displayRemainingPercent = remainingPercent(displayUsagePercent);
@@ -493,10 +495,16 @@ export function App() {
             </div>
           ))}
         </div>
-        <div className="sectionFooter">
-          <span>{liveSessionSummaries.length} sessions</span>
-          <button aria-label="View all sessions" type="button">View all</button>
-        </div>
+        {overflowSessionCount > 0 && (
+          <button
+            aria-label={`View remaining ${overflowSessionCount} sessions`}
+            className="sectionFooter sessionOverflowTrigger"
+            type="button"
+          >
+            <span>Remaining {overflowSessionCount}</span>
+            <span>View &gt;</span>
+          </button>
+        )}
         {activationMessage && (
           <p className="activationNotice" role="status">
             {activationMessage}

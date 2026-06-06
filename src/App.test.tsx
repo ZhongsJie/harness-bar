@@ -395,7 +395,9 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
   expect(screen.getByRole("button", { name: /waiting/ })).toHaveTextContent(/^waitingwaiting-/);
   expect(screen.getByRole("button", { name: /alpha/ })).toHaveTextContent(/^alpha019e6df4/);
   expect(screen.getByRole("button", { name: /alpha/ }).lastElementChild).toHaveClass("sessionStatusDot");
-  expect(screen.getByText("4 sessions")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "View remaining 1 sessions" })).toHaveTextContent("Remaining 1");
+  expect(screen.getByRole("button", { name: "View remaining 1 sessions" })).toHaveTextContent("View >");
+  expect(screen.queryByText("4 sessions")).not.toBeInTheDocument();
   expect(
     screen.getByText((_, element) =>
       element?.classList.contains("sessionTokens") === true &&
