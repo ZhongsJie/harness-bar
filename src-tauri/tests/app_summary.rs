@@ -424,6 +424,15 @@ async fn session_summaries_include_only_recent_unclosed_sessions() {
         .session_summaries
         .iter()
         .any(|session| session.session_id == "recent-active"));
+    let recent_active = summary
+        .session_summaries
+        .iter()
+        .find(|session| session.session_id == "recent-active")
+        .expect("recent active session is summarized");
+    assert_eq!(
+        recent_active.latest_event_at,
+        "2026-05-29T08:50:00+00:00"
+    );
     assert!(summary
         .session_summaries
         .iter()

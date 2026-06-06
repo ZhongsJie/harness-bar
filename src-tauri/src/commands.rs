@@ -71,6 +71,7 @@ pub struct SessionSummaryView {
     pub workspace: Option<String>,
     pub started_at: String,
     pub ended_at: Option<String>,
+    pub latest_event_at: String,
     pub active_seconds: i64,
     pub task_count: i64,
     pub token_count: Option<i64>,
@@ -271,6 +272,7 @@ async fn build_app_summary_from_storage_and_cli_usage_for_timezone(
             workspace: session.workspace_path.as_ref().map(|path| path.to_string()),
             started_at: session.started_at.to_rfc3339(),
             ended_at: session.ended_at.map(|dt| dt.to_rfc3339()),
+            latest_event_at: session.latest_event_at.to_rfc3339(),
             active_seconds: overlap_seconds(session, session.started_at, now, now),
             task_count: session.task_count,
             token_count: token_usage_by_session
