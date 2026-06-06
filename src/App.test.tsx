@@ -519,6 +519,37 @@ test("activates a session from the remaining sessions panel", async () => {
   });
 });
 
+test("remaining sessions panel supports keyboard toggle, escape close, and scroll cap", async () => {
+  invokeMock.mockResolvedValueOnce({
+    ...summaryResponse,
+    sessionSummaries: Array.from({ length: 14 }, (_, index) => ({
+      sessionId: `many-session-${index + 1}`,
+      workspace: `/tmp/many-${index + 1}`,
+      startedAt: `2026-06-01T02:${String(index).padStart(2, "0")}:00Z`,
+      endedAt: null,
+      latestEventAt: `2026-06-01T03:${String(index).padStart(2, "0")}:00Z`,
+      activeSeconds: 120 + index,
+      taskCount: 1,
+      tokenCount: null,
+      status: "active",
+      hasIntervention: false,
+    })),
+  });
+
+  render(<App />);
+
+  const trigger = await screen.findByRole("button", { name: "View remaining 11 sessions" });
+
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(await screen.findByTestId("session-overflow-panel")).toHaveClass("scrollable");
+
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(screen.queryByTestId("session-overflow-panel")).not.toBeInTheDocument();
+
+  fireEvent.keyDown(trigger, { key: " " });
+  expect(await screen.findByTestId("session-overflow-panel")).toBeInTheDocument();
+});
+
 test("hides the popover before activating a session row", async () => {
   (invokeMock as unknown as { mockImplementation: (fn: (command?: string) => Promise<unknown>) => void })
     .mockImplementation(async (command?: string) => {

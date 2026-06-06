@@ -295,6 +295,8 @@ export function App() {
         requestPopoverResize();
         refreshSummary();
         refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
+      } else {
+        setIsSessionOverflowOpen(false);
       }
     });
     const unlistenSummaryUpdated = listen("harness-bar://summary-updated", () => {
@@ -322,6 +324,23 @@ export function App() {
     window.addEventListener("keydown", openSettingsShortcut);
     return () => window.removeEventListener("keydown", openSettingsShortcut);
   }, []);
+
+  useEffect(() => {
+    if (!isSessionOverflowOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsSessionOverflowOpen(false);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isSessionOverflowOpen]);
+
+  useEffect(() => {
+    if (isProviderModalOpen || isAboutOpen || isSettingsOpen) {
+      setIsSessionOverflowOpen(false);
+    }
+  }, [isProviderModalOpen, isAboutOpen, isSettingsOpen]);
 
   useEffect(() => {
     if (isPopoverVisible.current) {
@@ -546,7 +565,10 @@ export function App() {
           </button>
         )}
         {isSessionOverflowOpen && overflowSessionCount > 0 && (
-          <div className="sessionOverflowPanel" data-testid="session-overflow-panel">
+          <div
+            className={`sessionOverflowPanel ${overflowSessionCount > 10 ? "scrollable" : ""}`}
+            data-testid="session-overflow-panel"
+          >
             {overflowSessionSummaries.map((session) => (
               <SessionRow
                 key={session.sessionId}
