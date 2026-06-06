@@ -415,6 +415,41 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
   expect(screen.getByTestId("session-list")).toHaveClass("scrollable");
 });
 
+test("opens remaining sessions panel on overflow footer hover", async () => {
+  invokeMock.mockResolvedValueOnce({
+    ...summaryResponse,
+    sessionSummaries: [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        sessionId: `session-${index + 1}`,
+        workspace: `/tmp/project-${index + 1}`,
+        startedAt: `2026-06-01T02:3${index}:00Z`,
+        endedAt: null,
+        latestEventAt: `2026-06-01T02:4${index}:00Z`,
+        activeSeconds: 120 + index,
+        taskCount: 1,
+        tokenCount: 1000 * (index + 1),
+        status: "active",
+        hasIntervention: false,
+      })),
+    ],
+  });
+
+  render(<App />);
+
+  const trigger = await screen.findByRole("button", { name: "View remaining 2 sessions" });
+  expect(screen.queryByTestId("session-overflow-panel")).not.toBeInTheDocument();
+
+  fireEvent.mouseEnter(trigger);
+
+  const panel = await screen.findByTestId("session-overflow-panel");
+  expect(panel).toBeInTheDocument();
+  expect(panel).toHaveTextContent("project-2");
+  expect(panel).toHaveTextContent("project-1");
+  expect(panel).not.toHaveTextContent("project-5");
+  expect(panel).not.toHaveTextContent("project-4");
+  expect(panel).not.toHaveTextContent("project-3");
+});
+
 test("hides the popover before activating a session row", async () => {
   (invokeMock as unknown as { mockImplementation: (fn: (command?: string) => Promise<unknown>) => void })
     .mockImplementation(async (command?: string) => {

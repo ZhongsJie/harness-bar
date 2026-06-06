@@ -184,12 +184,52 @@ function QuotaTooltip({
   );
 }
 
+function SessionRow({
+  session,
+  onActivate,
+}: {
+  session: SessionSummary;
+  onActivate: (sessionId: string) => void;
+}) {
+  return (
+    <div
+      aria-label={`Open ${sessionWorkspaceLabel(session.workspace)} Codex session`}
+      className="sessionItem"
+      onClick={() => onActivate(session.sessionId)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onActivate(session.sessionId);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      title="Open Codex session"
+    >
+      <span className="sessionIdentity">
+        <span className="projectName">{sessionWorkspaceLabel(session.workspace)}</span>
+        <span className="sessionId">{shortSessionLabel(session.sessionId)}</span>
+      </span>
+      <span className="sessionTokens">{formatCompactTokens(session.tokenCount)}</span>
+      <span className="sessionDuration">{formatDuration(session.activeSeconds)}</span>
+      <span
+        aria-label={`${session.status} status`}
+        className={`sessionStatusDot ${session.status}`}
+      />
+    </div>
+  );
+}
+
 export function App() {
   const popoverRef = useRef<HTMLElement | null>(null);
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
+  const [isSessionOverflowOpen, setIsSessionOverflowOpen] = useState(false);
+  const closeSessionOverflow = useCallback(() => {
+    setIsSessionOverflowOpen(false);
+  }, []);
   const activateSession = useCallback(async (sessionId: string) => {
     setActivationMessage(null);
     await invoke("hide_popover");
@@ -454,7 +494,15 @@ export function App() {
         </p>
       </section>
 
-      <section className="panelSection sessionSection">
+      <section
+        className="panelSection sessionSection"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            closeSessionOverflow();
+          }
+        }}
+        onMouseLeave={closeSessionOverflow}
+      >
         <div className="sectionTitle">
           <h2>Sessions</h2>
           <span className="disclosureHint">›</span>
@@ -467,43 +515,44 @@ export function App() {
             <div className="sessionEmpty">No active sessions</div>
           )}
           {visibleSessionSummaries.map((session) => (
-            <div
-              aria-label={`Open ${sessionWorkspaceLabel(session.workspace)} Codex session`}
-              className="sessionItem"
+            <SessionRow
               key={session.sessionId}
-              onClick={() => void activateSession(session.sessionId)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  void activateSession(session.sessionId);
-                }
-              }}
-              role="button"
-              tabIndex={0}
-              title="Open Codex session"
-            >
-              <span className="sessionIdentity">
-                <span className="projectName">{sessionWorkspaceLabel(session.workspace)}</span>
-                <span className="sessionId">{shortSessionLabel(session.sessionId)}</span>
-              </span>
-              <span className="sessionTokens">{formatCompactTokens(session.tokenCount)}</span>
-              <span className="sessionDuration">{formatDuration(session.activeSeconds)}</span>
-              <span
-                aria-label={`${session.status} status`}
-                className={`sessionStatusDot ${session.status}`}
-              />
-            </div>
+              session={session}
+              onActivate={(sessionId) => void activateSession(sessionId)}
+            />
           ))}
         </div>
         {overflowSessionCount > 0 && (
           <button
             aria-label={`View remaining ${overflowSessionCount} sessions`}
             className="sectionFooter sessionOverflowTrigger"
+            onFocus={() => setIsSessionOverflowOpen(true)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                setIsSessionOverflowOpen((isOpen) => !isOpen);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                closeSessionOverflow();
+              }
+            }}
+            onMouseEnter={() => setIsSessionOverflowOpen(true)}
             type="button"
           >
             <span>Remaining {overflowSessionCount}</span>
             <span>View &gt;</span>
           </button>
+        )}
+        {isSessionOverflowOpen && overflowSessionCount > 0 && (
+          <div className="sessionOverflowPanel" data-testid="session-overflow-panel">
+            {overflowSessionSummaries.map((session) => (
+              <SessionRow
+                key={session.sessionId}
+                session={session}
+                onActivate={(sessionId) => void activateSession(sessionId)}
+              />
+            ))}
+          </div>
         )}
         {activationMessage && (
           <p className="activationNotice" role="status">
