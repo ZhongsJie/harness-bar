@@ -477,6 +477,48 @@ test("keeps remaining sessions panel open from keyboard", async () => {
   expect(await screen.findByTestId("session-overflow-panel")).toBeInTheDocument();
 });
 
+test("activates a session from the remaining sessions panel", async () => {
+  (invokeMock as unknown as { mockImplementation: (fn: (command?: string) => Promise<unknown>) => void })
+    .mockImplementation(async (command?: string) => {
+      if (command === "get_app_summary") {
+        return {
+          ...summaryResponse,
+          sessionSummaries: Array.from({ length: 4 }, (_, index) => ({
+            sessionId: `panel-session-${index + 1}`,
+            workspace: `/tmp/panel-${index + 1}`,
+            startedAt: `2026-06-01T02:3${index}:00Z`,
+            endedAt: null,
+            latestEventAt: `2026-06-01T02:4${index}:00Z`,
+            activeSeconds: 120 + index,
+            taskCount: 1,
+            tokenCount: null,
+            status: "active",
+            hasIntervention: false,
+          })),
+        };
+      }
+      if (command === "activate_agent_session") {
+        return {
+          outcome: "fallback_opened_app",
+          message: "Terminal not found; opened Ghostty.",
+        };
+      }
+      return summaryResponse;
+    });
+
+  render(<App />);
+
+  fireEvent.mouseEnter(await screen.findByRole("button", { name: "View remaining 1 sessions" }));
+  fireEvent.click(await screen.findByRole("button", { name: /panel-1/ }));
+
+  await waitFor(() => {
+    expect(invokeMock.mock.calls.slice(-2)).toEqual([
+      ["hide_popover"],
+      ["activate_agent_session", { sessionId: "panel-session-1" }],
+    ]);
+  });
+});
+
 test("hides the popover before activating a session row", async () => {
   (invokeMock as unknown as { mockImplementation: (fn: (command?: string) => Promise<unknown>) => void })
     .mockImplementation(async (command?: string) => {

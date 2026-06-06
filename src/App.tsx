@@ -231,6 +231,7 @@ export function App() {
     setIsSessionOverflowOpen(false);
   }, []);
   const activateSession = useCallback(async (sessionId: string) => {
+    setIsSessionOverflowOpen(false);
     setActivationMessage(null);
     await invoke("hide_popover");
     const result = await invoke<ActivationResult>("activate_agent_session", { sessionId });
