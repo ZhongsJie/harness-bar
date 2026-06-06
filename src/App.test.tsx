@@ -443,6 +443,7 @@ test("opens remaining sessions panel on overflow footer hover", async () => {
 
   const panel = await screen.findByTestId("session-overflow-panel");
   expect(panel).toBeInTheDocument();
+  expect(panel).toHaveClass("sessionOverflowPanel");
   expect(panel).toHaveTextContent("project-2");
   expect(panel).toHaveTextContent("project-1");
   expect(panel).not.toHaveTextContent("project-5");
