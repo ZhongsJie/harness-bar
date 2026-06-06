@@ -70,6 +70,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function commandCallCount(command: string): number {
+  return invokeMock.mock.calls.filter(([calledCommand]) => calledCommand === command).length;
+}
+
 test("shows loading state instead of mock usage before the first summary arrives", () => {
   invokeMock.mockImplementationOnce(() => new Promise(() => {}));
 
@@ -204,6 +208,10 @@ test("renders plan model information and native-style application menu actions",
   expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Close settings dialog"));
 
+  fireEvent.keyDown(window, { key: "'", metaKey: true });
+  expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Close settings dialog"));
+
   fireEvent.click(screen.getByRole("button", { name: "Quit Harness Bar ⌘Q" }));
   expect(invokeMock).toHaveBeenCalledWith("quit_harness_bar");
 });
@@ -215,24 +223,24 @@ test("refreshes immediately on show and every minute while visible", async () =>
   await act(async () => {
     await Promise.resolve();
   });
-  expect(invokeMock).toHaveBeenCalledTimes(1);
+  expect(commandCallCount("get_app_summary")).toBe(1);
   expect(visibilityHandlers).toHaveLength(1);
 
   await act(async () => {
     visibilityHandlers[0]({ payload: true });
   });
-  expect(invokeMock).toHaveBeenCalledTimes(2);
+  expect(commandCallCount("get_app_summary")).toBe(2);
 
   await act(async () => {
     vi.advanceTimersByTime(60_000);
   });
-  expect(invokeMock).toHaveBeenCalledTimes(3);
+  expect(commandCallCount("get_app_summary")).toBe(3);
 
   await act(async () => {
     visibilityHandlers[0]({ payload: false });
     vi.advanceTimersByTime(60_000);
   });
-  expect(invokeMock).toHaveBeenCalledTimes(3);
+  expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
 test("keeps the previous summary when a refresh fails", async () => {
@@ -256,7 +264,7 @@ test("refreshes visible popover when a hook updates the summary", async () => {
   await act(async () => {
     await Promise.resolve();
   });
-  expect(invokeMock).toHaveBeenCalledTimes(1);
+  expect(commandCallCount("get_app_summary")).toBe(1);
   expect(visibilityHandlers).toHaveLength(1);
   expect(summaryUpdatedHandlers).toHaveLength(1);
 
@@ -265,12 +273,12 @@ test("refreshes visible popover when a hook updates the summary", async () => {
     summaryUpdatedHandlers[0]({ payload: true });
     summaryUpdatedHandlers[0]({ payload: true });
   });
-  expect(invokeMock).toHaveBeenCalledTimes(2);
+  expect(commandCallCount("get_app_summary")).toBe(2);
 
   await act(async () => {
     vi.advanceTimersByTime(250);
   });
-  expect(invokeMock).toHaveBeenCalledTimes(3);
+  expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
 test("expands recent activity into a scrollable list and collapses it again", async () => {

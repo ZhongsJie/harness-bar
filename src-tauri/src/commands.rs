@@ -9,10 +9,13 @@ use chrono::{
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use tauri::{AppHandle, State, Wry};
+use tauri::{AppHandle, LogicalSize, Manager, Size, State, Wry};
 
 const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
 const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
+const POPOVER_WIDTH: f64 = 400.0;
+const MIN_POPOVER_HEIGHT: f64 = 320.0;
+const MAX_POPOVER_HEIGHT: f64 = 840.0;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +114,18 @@ pub fn hide_popover(app_handle: AppHandle<Wry>) {
 #[tauri::command]
 pub fn quit_harness_bar(app_handle: AppHandle<Wry>) {
     app_handle.exit(0);
+}
+
+#[tauri::command]
+pub fn resize_popover_height(app_handle: AppHandle<Wry>, height: f64) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    let clamped_height = height.clamp(MIN_POPOVER_HEIGHT, MAX_POPOVER_HEIGHT);
+    let _ = window.set_size(Size::Logical(LogicalSize::new(
+        POPOVER_WIDTH,
+        clamped_height,
+    )));
 }
 
 #[tauri::command]

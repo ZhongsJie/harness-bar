@@ -49,6 +49,7 @@ pub fn run() {
             commands::get_app_summary,
             commands::hide_popover,
             commands::quit_harness_bar,
+            commands::resize_popover_height,
             commands::activate_agent_session
         ])
         .run(tauri::generate_context!())

@@ -57,6 +57,8 @@ const providerOptions = [
 
 const USAGE_REFRESH_INTERVAL_MS = 60_000;
 const HOOK_REFRESH_DEBOUNCE_MS = 250;
+const MIN_POPOVER_HEIGHT = 320;
+const MAX_POPOVER_HEIGHT = 840;
 const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
   { day: "Mon", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
   { day: "Tue", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
@@ -183,6 +185,7 @@ function QuotaTooltip({
 }
 
 export function App() {
+  const popoverRef = useRef<HTMLElement | null>(null);
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -202,21 +205,30 @@ export function App() {
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const hookRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRequestedPopoverHeight = useRef<number | null>(null);
+  const didResizeForCurrentOpen = useRef(false);
   const isPopoverVisible = useRef(false);
   const hasLoadedSummary = useRef(false);
+  const [resizeRequestVersion, setResizeRequestVersion] = useState(0);
+  const requestPopoverResize = useCallback(() => {
+    setResizeRequestVersion((version) => version + 1);
+  }, []);
   const refreshSummary = useCallback(() => {
     invoke<AppSummary>("get_app_summary")
       .then((nextSummary) => {
         hasLoadedSummary.current = true;
         setSummary(nextSummary);
         setInitialLoadFailed(false);
+        if (isPopoverVisible.current && !didResizeForCurrentOpen.current) {
+          requestPopoverResize();
+        }
       })
       .catch(() => {
         if (!hasLoadedSummary.current) {
           setInitialLoadFailed(true);
         }
       });
-  }, []);
+  }, [requestPopoverResize]);
 
   useEffect(() => {
     refreshSummary();
@@ -237,6 +249,9 @@ export function App() {
       clearHookRefreshTimer();
       isPopoverVisible.current = event.payload;
       if (event.payload) {
+        didResizeForCurrentOpen.current = false;
+        lastRequestedPopoverHeight.current = null;
+        requestPopoverResize();
         refreshSummary();
         refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
       }
@@ -254,11 +269,66 @@ export function App() {
       void unlisten.then((dispose) => dispose());
       void unlistenSummaryUpdated.then((dispose) => dispose());
     };
-  }, [refreshSummary]);
+  }, [refreshSummary, requestPopoverResize]);
+
+  useEffect(() => {
+    const openSettingsShortcut = (event: KeyboardEvent) => {
+      if (event.metaKey && event.key === "'") {
+        event.preventDefault();
+        setIsSettingsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", openSettingsShortcut);
+    return () => window.removeEventListener("keydown", openSettingsShortcut);
+  }, []);
+
+  useEffect(() => {
+    if (isPopoverVisible.current) {
+      requestPopoverResize();
+    }
+  }, [
+    requestPopoverResize,
+    isProviderModalOpen,
+    isAboutOpen,
+    isSettingsOpen,
+    isActivityExpanded,
+    activationMessage,
+  ]);
+
+  useEffect(() => {
+    const popover = popoverRef.current;
+    if (!popover) return;
+    let frameId: number | null = null;
+
+    frameId = requestAnimationFrame(() => {
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        const height = Math.ceil(popover.scrollHeight);
+        const clampedHeight = Math.max(
+          MIN_POPOVER_HEIGHT,
+          Math.min(MAX_POPOVER_HEIGHT, height),
+        );
+        if (
+          lastRequestedPopoverHeight.current !== null &&
+          Math.abs(lastRequestedPopoverHeight.current - clampedHeight) < 2
+        ) {
+          return;
+        }
+        lastRequestedPopoverHeight.current = clampedHeight;
+        didResizeForCurrentOpen.current = true;
+        void invoke("resize_popover_height", { height: clampedHeight });
+      });
+    });
+    return () => {
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+      }
+    };
+  }, [resizeRequestVersion]);
 
   if (summary === null) {
     return (
-      <main className="popover loadingPopover">
+      <main className="popover loadingPopover" ref={popoverRef}>
         <p className="loadingMessage">
           {initialLoadFailed ? "Unable to load usage" : "Loading usage..."}
         </p>
@@ -287,7 +357,7 @@ export function App() {
   const heatmapUsage = weeklyUsage.length > 0 ? weeklyUsage : EMPTY_WEEKLY_USAGE;
 
   return (
-    <main className="popover">
+    <main className="popover" ref={popoverRef}>
       <section className="agentSwitcher" aria-label="Agent switcher">
         <span className="agentEdgeHint">‹</span>
         <button className="agentTab">
@@ -482,7 +552,8 @@ export function App() {
         <button onClick={() => setIsAboutOpen(true)} type="button">About Harness Bar</button>
         <button onClick={() => setIsSettingsOpen(true)} type="button">
           <Settings size={13} />
-          Settings…
+          <span>Settings…</span>
+          <kbd aria-hidden="true">⌘'</kbd>
         </button>
         <button
           aria-label="Quit Harness Bar ⌘Q"

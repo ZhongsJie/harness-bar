@@ -32,9 +32,10 @@ button {
   position: relative;
   isolation: isolate;
   width: min(400px, calc(100vw - 12px));
-  height: min(840px, calc(100vh - 12px));
+  height: auto;
+  max-height: min(840px, calc(100vh - 12px));
   margin: 6px auto;
-  padding: 10px 12px 12px;
+  padding: 14px 12px 16px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -847,7 +848,8 @@ h2 {
 
 @media (max-height: 700px) {
   .popover {
-    padding-top: 9px;
+    padding-top: 12px;
+    padding-bottom: 14px;
   }
 
   .panelSection {
