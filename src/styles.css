@@ -552,7 +552,7 @@ h2 {
 .sessionOverflowPanel {
   position: absolute;
   top: 28px;
-  left: calc(100% + 8px);
+  right: 8px;
   z-index: 20;
   width: 270px;
   display: grid;
@@ -595,8 +595,7 @@ h2 {
 
 @media (max-width: 700px) {
   .sessionOverflowPanel {
-    right: calc(100% + 8px);
-    left: auto;
+    right: 8px;
   }
 }
 

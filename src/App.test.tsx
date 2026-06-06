@@ -451,7 +451,7 @@ test("opens remaining sessions panel on overflow footer hover", async () => {
   expect(panel).not.toHaveTextContent("project-3");
 });
 
-test("keeps remaining sessions panel open from keyboard", async () => {
+test("toggles remaining sessions panel from keyboard", async () => {
   invokeMock.mockResolvedValue({
     ...summaryResponse,
     sessionSummaries: Array.from({ length: 4 }, (_, index) => ({
@@ -473,8 +473,12 @@ test("keeps remaining sessions panel open from keyboard", async () => {
   const trigger = await screen.findByRole("button", { name: "View remaining 1 sessions" });
 
   fireEvent.focus(trigger);
-  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(await screen.findByTestId("session-overflow-panel")).toBeInTheDocument();
 
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(screen.queryByTestId("session-overflow-panel")).not.toBeInTheDocument();
+
+  fireEvent.keyDown(trigger, { key: " " });
   expect(await screen.findByTestId("session-overflow-panel")).toBeInTheDocument();
 });
 
@@ -542,7 +546,13 @@ test("remaining sessions panel supports keyboard toggle, escape close, and scrol
   const trigger = await screen.findByRole("button", { name: "View remaining 11 sessions" });
 
   fireEvent.keyDown(trigger, { key: "Enter" });
-  expect(await screen.findByTestId("session-overflow-panel")).toHaveClass("scrollable");
+  const scrollablePanel = await screen.findByTestId("session-overflow-panel");
+  expect(scrollablePanel).toHaveClass("scrollable");
+  expect(scrollablePanel).toHaveStyle({
+    maxHeight: "258px",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+  });
 
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(screen.queryByTestId("session-overflow-panel")).not.toBeInTheDocument();

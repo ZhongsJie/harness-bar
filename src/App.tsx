@@ -551,7 +551,7 @@ export function App() {
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                setIsSessionOverflowOpen(true);
+                setIsSessionOverflowOpen((isOpen) => !isOpen);
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 closeSessionOverflow();
@@ -568,6 +568,15 @@ export function App() {
           <div
             className={`sessionOverflowPanel ${overflowSessionCount > 10 ? "scrollable" : ""}`}
             data-testid="session-overflow-panel"
+            style={
+              overflowSessionCount > 10
+                ? {
+                    maxHeight: 258,
+                    overflowY: "auto",
+                    overscrollBehavior: "contain",
+                  }
+                : undefined
+            }
           >
             {overflowSessionSummaries.map((session) => (
               <SessionRow
