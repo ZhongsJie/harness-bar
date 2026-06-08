@@ -15,7 +15,7 @@
         "label": "main",
         "title": "Harness Bar",
         "width": 400,
-        "height": 840,
+        "height": 760,
         "decorations": false,
         "alwaysOnTop": true,
         "resizable": false,

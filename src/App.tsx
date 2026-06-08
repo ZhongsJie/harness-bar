@@ -60,7 +60,7 @@ const providerOptions = [
 const USAGE_REFRESH_INTERVAL_MS = 60_000;
 const HOOK_REFRESH_DEBOUNCE_MS = 250;
 const MIN_POPOVER_HEIGHT = 320;
-const MAX_POPOVER_HEIGHT = 840;
+const MAX_POPOVER_HEIGHT = 760;
 const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
   { day: "Mon", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
   { day: "Tue", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },

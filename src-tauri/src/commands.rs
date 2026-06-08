@@ -15,7 +15,7 @@ const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
 const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
 const POPOVER_WIDTH: f64 = 400.0;
 const MIN_POPOVER_HEIGHT: f64 = 320.0;
-const MAX_POPOVER_HEIGHT: f64 = 840.0;
+const MAX_POPOVER_HEIGHT: f64 = 760.0;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
