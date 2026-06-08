@@ -4,6 +4,7 @@ use tauri::{
     ActivationPolicy, App, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect,
     WebviewWindow, Window, WindowEvent, Wry,
 };
+use tokio::time::{sleep, Duration};
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const MENU_SHOW: &str = "show";
@@ -63,6 +64,8 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
                 window.app_handle(),
             )) {
                 hide_window(window);
+            } else {
+                schedule_main_hide_after_overlay_focus_loss(window.app_handle().clone());
             }
         }
         _ => {}
@@ -71,6 +74,20 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
 
 fn should_hide_main_on_focus_loss(is_overlay_visible: bool) -> bool {
     !is_overlay_visible
+}
+
+fn schedule_main_hide_after_overlay_focus_loss(app: AppHandle<Wry>) {
+    tauri::async_runtime::spawn(async move {
+        sleep(Duration::from_millis(80)).await;
+        if crate::overlay_window::is_overlay_visible(&app) {
+            return;
+        }
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+            if !window.is_focused().unwrap_or(false) {
+                hide_webview_window(&window);
+            }
+        }
+    });
 }
 
 fn configure_popover_window(window: &WebviewWindow) -> tauri::Result<()> {

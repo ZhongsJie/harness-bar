@@ -282,7 +282,7 @@ test("refreshes visible popover when a hook updates the summary", async () => {
   expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
-test("opens recent activity overlay window from the remaining row", async () => {
+test("opens recent activity overlay window by clicking the remaining row", async () => {
   invokeMock.mockResolvedValueOnce({
     ...summaryResponse,
     recentActivity: [
@@ -304,6 +304,9 @@ test("opens recent activity overlay window from the remaining row", async () => 
   expect(trigger).toHaveTextContent("View >");
 
   fireEvent.mouseEnter(trigger);
+  expect(commandCallCount("show_overflow_overlay")).toBe(0);
+
+  fireEvent.click(trigger);
 
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
@@ -440,7 +443,7 @@ test("shows waiting first and caps visible sessions at three rows", async () => 
   expect(screen.getByTestId("session-list")).toHaveClass("scrollable");
 });
 
-test("opens remaining sessions overlay window on overflow footer hover", async () => {
+test("opens remaining sessions overlay window on overflow footer click", async () => {
   invokeMock.mockResolvedValueOnce({
     ...summaryResponse,
     sessionSummaries: [
@@ -463,7 +466,7 @@ test("opens remaining sessions overlay window on overflow footer hover", async (
 
   const trigger = await screen.findByRole("button", { name: "View remaining 2 sessions" });
 
-  fireEvent.mouseEnter(trigger);
+  fireEvent.click(trigger);
 
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
@@ -473,7 +476,7 @@ test("opens remaining sessions overlay window on overflow footer hover", async (
   expect(screen.queryByText("project-1")).not.toBeInTheDocument();
 });
 
-test("opens and hides remaining sessions overlay from keyboard", async () => {
+test("opens remaining sessions overlay by click and hides it from keyboard", async () => {
   invokeMock.mockResolvedValue({
     ...summaryResponse,
     sessionSummaries: Array.from({ length: 4 }, (_, index) => ({
@@ -494,13 +497,7 @@ test("opens and hides remaining sessions overlay from keyboard", async () => {
 
   const trigger = await screen.findByRole("button", { name: "View remaining 1 sessions" });
 
-  fireEvent.focus(trigger);
-  expect(invokeMock).toHaveBeenCalledWith(
-    "show_overflow_overlay",
-    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number) }),
-  );
-
-  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.click(trigger);
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
     expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number) }),
@@ -599,7 +596,7 @@ test("renders ten sessions from the dev mock query parameter", async () => {
   );
   expect(commandCallCount("get_app_summary")).toBe(0);
 
-  fireEvent.mouseEnter(screen.getByRole("button", { name: "View remaining 7 sessions" }));
+  fireEvent.click(screen.getByRole("button", { name: "View remaining 7 sessions" }));
 
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",

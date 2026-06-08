@@ -755,20 +755,14 @@ export function App() {
           <button
             aria-label={`View remaining ${overflowSessionCount} sessions`}
             className="sectionFooter sessionOverflowTrigger"
-            onFocus={(event) => {
+            onClick={(event) => {
               showOverflowOverlay("sessions", event.currentTarget);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                showOverflowOverlay("sessions", event.currentTarget);
-              } else if (event.key === "Escape") {
+              if (event.key === "Escape") {
                 event.preventDefault();
                 hideOverflowOverlay();
               }
-            }}
-            onMouseEnter={(event) => {
-              showOverflowOverlay("sessions", event.currentTarget);
             }}
             type="button"
           >
@@ -799,20 +793,14 @@ export function App() {
           <button
             aria-label={`View remaining ${overflowActivityCount} activities`}
             className="sectionFooter sessionOverflowTrigger activityOverflowTrigger"
-            onFocus={(event) => {
+            onClick={(event) => {
               showOverflowOverlay("activity", event.currentTarget);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                showOverflowOverlay("activity", event.currentTarget);
-              } else if (event.key === "Escape") {
+              if (event.key === "Escape") {
                 event.preventDefault();
                 hideOverflowOverlay();
               }
-            }}
-            onMouseEnter={(event) => {
-              showOverflowOverlay("activity", event.currentTarget);
             }}
             type="button"
           >
