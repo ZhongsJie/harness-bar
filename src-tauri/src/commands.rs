@@ -110,6 +110,19 @@ pub async fn get_app_summary(state: State<'_, AppState>) -> Result<AppSummaryVie
 #[tauri::command]
 pub fn hide_popover(app_handle: AppHandle<Wry>) {
     crate::menubar::hide_popover(&app_handle);
+    crate::overlay_window::hide_overlay(&app_handle);
+}
+
+#[tauri::command]
+pub fn show_overflow_overlay(app_handle: AppHandle<Wry>, kind: String) -> Result<(), String> {
+    let kind = crate::overlay_window::OverlayKind::from_str(&kind)
+        .ok_or_else(|| format!("unknown overflow overlay kind: {kind}"))?;
+    crate::overlay_window::show_overlay(&app_handle, kind).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn hide_overflow_overlay(app_handle: AppHandle<Wry>) {
+    crate::overlay_window::hide_overlay(&app_handle);
 }
 
 #[tauri::command]

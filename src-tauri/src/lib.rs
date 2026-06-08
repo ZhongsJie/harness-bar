@@ -6,6 +6,7 @@ pub mod macos_notifications;
 pub mod menubar;
 pub mod models;
 pub mod notifications;
+pub mod overlay_window;
 pub mod providers;
 pub mod session_activation;
 pub mod storage;
@@ -44,12 +45,17 @@ pub fn run() {
             menubar::configure(app)?;
             Ok(())
         })
-        .on_window_event(menubar::handle_window_event)
+        .on_window_event(|window, event| {
+            menubar::handle_window_event(window, event);
+            overlay_window::handle_window_event(window.app_handle(), window.label(), event);
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_summary,
             commands::hide_popover,
+            commands::hide_overflow_overlay,
             commands::quit_harness_bar,
             commands::resize_popover_height,
+            commands::show_overflow_overlay,
             commands::activate_agent_session
         ])
         .run(tauri::generate_context!())

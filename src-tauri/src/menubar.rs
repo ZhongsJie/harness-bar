@@ -119,11 +119,13 @@ fn show_window_at_tray_rect(window: &WebviewWindow, tray_rect: Rect) {
 }
 
 fn hide_window(window: &Window) {
+    crate::overlay_window::hide_overlay(window.app_handle());
     let _ = window.hide();
     let _ = window.emit(POPOVER_VISIBILITY_EVENT, false);
 }
 
 fn hide_webview_window(window: &WebviewWindow) {
+    crate::overlay_window::hide_overlay(window.app_handle());
     let _ = window.hide();
     let _ = window.emit(POPOVER_VISIBILITY_EVENT, false);
 }

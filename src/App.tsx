@@ -28,6 +28,8 @@ interface ActivationResult {
   message: string;
 }
 
+type OverlayKind = "sessions" | "activity";
+
 const providerOptions = [
   {
     name: "Codex",
@@ -309,22 +311,133 @@ function ActivityRow({ item }: { item: ActivityItem }) {
   );
 }
 
+function overlayKindFromLocation(): OverlayKind | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("overlay");
+  return value === "sessions" || value === "activity" ? value : null;
+}
+
+function loadSummary(): Promise<AppSummary> {
+  const mockSessionCount = devMockSessionCount();
+  if (mockSessionCount !== null) {
+    return Promise.resolve(buildDevMockSummary(mockSessionCount));
+  }
+  return invoke<AppSummary>("get_app_summary");
+}
+
+function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
+  const [kind, setKind] = useState<OverlayKind>(initialKind);
+  const [summary, setSummary] = useState<AppSummary | null>(null);
+  const [activationMessage, setActivationMessage] = useState<string | null>(null);
+  const activateSession = useCallback(async (sessionId: string) => {
+    setActivationMessage(null);
+    await invoke("hide_popover");
+    const result = await invoke<ActivationResult>("activate_agent_session", { sessionId });
+    if (result.outcome === "opened_terminal") {
+      setActivationMessage(null);
+    } else {
+      setActivationMessage(result.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSummary().then(setSummary);
+  }, []);
+
+  useEffect(() => {
+    const updateKind = (event: Event) => {
+      const nextKind = (event as CustomEvent<OverlayKind>).detail;
+      if (nextKind === "sessions" || nextKind === "activity") {
+        setKind(nextKind);
+      }
+    };
+    window.addEventListener("harness-bar-overlay-kind", updateKind);
+    return () => window.removeEventListener("harness-bar-overlay-kind", updateKind);
+  }, []);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        void invoke("hide_overflow_overlay");
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, []);
+
+  if (summary === null) {
+    return (
+      <main className="overlayWindow">
+        <p className="loadingMessage">Loading...</p>
+      </main>
+    );
+  }
+
+  const liveSessionSummaries = summary.sessionSummaries
+    .filter((session) => session.status === "active" || session.status === "waiting")
+    .sort((left, right) => {
+      if (left.status !== right.status) {
+        return left.status === "waiting" ? -1 : 1;
+      }
+      return sessionSortValue(right) - sessionSortValue(left);
+    });
+  const overflowSessionSummaries = liveSessionSummaries.slice(3);
+  const overflowRecentActivity = summary.recentActivity.slice(3);
+  const isScrollable =
+    kind === "sessions"
+      ? overflowSessionSummaries.length > 10
+      : overflowRecentActivity.length > 10;
+
+  return (
+    <main
+      className={`overlayWindow ${isScrollable ? "scrollable" : ""}`}
+      style={
+        isScrollable
+          ? {
+              maxHeight: kind === "sessions" ? 258 : 286,
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+            }
+          : undefined
+      }
+    >
+      {kind === "sessions" &&
+        overflowSessionSummaries.map((session) => (
+          <SessionRow
+            key={session.sessionId}
+            session={session}
+            onActivate={(sessionId) => void activateSession(sessionId)}
+          />
+        ))}
+      {kind === "activity" &&
+        overflowRecentActivity.map((item) => <ActivityRow item={item} key={item.id} />)}
+      {activationMessage && (
+        <p className="activationNotice" role="status">
+          {activationMessage}
+        </p>
+      )}
+    </main>
+  );
+}
+
 export function App() {
+  const overlayKind = overlayKindFromLocation();
+  if (overlayKind !== null) {
+    return <OverflowOverlayApp initialKind={overlayKind} />;
+  }
+
   const popoverRef = useRef<HTMLElement | null>(null);
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
-  const [isSessionOverflowOpen, setIsSessionOverflowOpen] = useState(false);
-  const [isActivityOverflowOpen, setIsActivityOverflowOpen] = useState(false);
-  const closeSessionOverflow = useCallback(() => {
-    setIsSessionOverflowOpen(false);
+  const showOverflowOverlay = useCallback((kind: OverlayKind) => {
+    void invoke("show_overflow_overlay", { kind });
   }, []);
-  const closeActivityOverflow = useCallback(() => {
-    setIsActivityOverflowOpen(false);
+  const hideOverflowOverlay = useCallback(() => {
+    void invoke("hide_overflow_overlay");
   }, []);
   const activateSession = useCallback(async (sessionId: string) => {
-    setIsSessionOverflowOpen(false);
     setActivationMessage(null);
     await invoke("hide_popover");
     const result = await invoke<ActivationResult>("activate_agent_session", { sessionId });
@@ -398,8 +511,7 @@ export function App() {
         refreshSummary();
         refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
       } else {
-        setIsSessionOverflowOpen(false);
-        setIsActivityOverflowOpen(false);
+        hideOverflowOverlay();
       }
     });
     const unlistenSummaryUpdated = listen("harness-bar://summary-updated", () => {
@@ -415,7 +527,7 @@ export function App() {
       void unlisten.then((dispose) => dispose());
       void unlistenSummaryUpdated.then((dispose) => dispose());
     };
-  }, [refreshSummary, requestPopoverResize]);
+  }, [refreshSummary, requestPopoverResize, hideOverflowOverlay]);
 
   useEffect(() => {
     const openSettingsShortcut = (event: KeyboardEvent) => {
@@ -429,23 +541,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!isSessionOverflowOpen && !isActivityOverflowOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsSessionOverflowOpen(false);
-        setIsActivityOverflowOpen(false);
+        hideOverflowOverlay();
       }
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [isSessionOverflowOpen, isActivityOverflowOpen]);
+  }, [hideOverflowOverlay]);
 
   useEffect(() => {
     if (isProviderModalOpen || isAboutOpen || isSettingsOpen) {
-      setIsSessionOverflowOpen(false);
-      setIsActivityOverflowOpen(false);
+      hideOverflowOverlay();
     }
-  }, [isProviderModalOpen, isAboutOpen, isSettingsOpen]);
+  }, [isProviderModalOpen, isAboutOpen, isSettingsOpen, hideOverflowOverlay]);
 
   useEffect(() => {
     if (isPopoverVisible.current) {
@@ -456,8 +565,6 @@ export function App() {
     isProviderModalOpen,
     isAboutOpen,
     isSettingsOpen,
-    isActivityOverflowOpen,
-    isSessionOverflowOpen,
     activationMessage,
   ]);
 
@@ -512,8 +619,7 @@ export function App() {
       return sessionSortValue(right) - sessionSortValue(left);
     });
   const visibleSessionSummaries = liveSessionSummaries.slice(0, 3);
-  const overflowSessionSummaries = liveSessionSummaries.slice(3);
-  const overflowSessionCount = overflowSessionSummaries.length;
+  const overflowSessionCount = liveSessionSummaries.length - visibleSessionSummaries.length;
   const displayUsagePercent =
     provider.usagePercent ?? provider.fiveHourUsagePercent;
   const displayRemainingPercent = remainingPercent(displayUsagePercent);
@@ -524,8 +630,7 @@ export function App() {
   const weeklyTokenLabel = formatTokens(provider.tokenCountThisWeek);
   const heatmapUsage = weeklyUsage.length > 0 ? weeklyUsage : EMPTY_WEEKLY_USAGE;
   const visibleRecentActivity = recentActivity.slice(0, 3);
-  const overflowRecentActivity = recentActivity.slice(3);
-  const overflowActivityCount = overflowRecentActivity.length;
+  const overflowActivityCount = recentActivity.length - visibleRecentActivity.length;
 
   return (
     <main className="popover" ref={popoverRef}>
@@ -625,12 +730,6 @@ export function App() {
 
       <section
         className="panelSection sessionSection"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            closeSessionOverflow();
-          }
-        }}
-        onMouseLeave={closeSessionOverflow}
       >
         <div className="sectionTitle">
           <h2>Sessions</h2>
@@ -656,50 +755,25 @@ export function App() {
             aria-label={`View remaining ${overflowSessionCount} sessions`}
             className="sectionFooter sessionOverflowTrigger"
             onFocus={() => {
-              setIsActivityOverflowOpen(false);
-              setIsSessionOverflowOpen(true);
+              showOverflowOverlay("sessions");
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                setIsSessionOverflowOpen((isOpen) => !isOpen);
+                showOverflowOverlay("sessions");
               } else if (event.key === "Escape") {
                 event.preventDefault();
-                closeSessionOverflow();
+                hideOverflowOverlay();
               }
             }}
             onMouseEnter={() => {
-              setIsActivityOverflowOpen(false);
-              setIsSessionOverflowOpen(true);
+              showOverflowOverlay("sessions");
             }}
             type="button"
           >
             <span>Remaining {overflowSessionCount}</span>
             <span>View &gt;</span>
           </button>
-        )}
-        {isSessionOverflowOpen && overflowSessionCount > 0 && (
-          <div
-            className={`sessionOverflowPanel ${overflowSessionCount > 10 ? "scrollable" : ""}`}
-            data-testid="session-overflow-panel"
-            style={
-              overflowSessionCount > 10
-                ? {
-                    maxHeight: 258,
-                    overflowY: "auto",
-                    overscrollBehavior: "contain",
-                  }
-                : undefined
-            }
-          >
-            {overflowSessionSummaries.map((session) => (
-              <SessionRow
-                key={session.sessionId}
-                session={session}
-                onActivate={(sessionId) => void activateSession(sessionId)}
-              />
-            ))}
-          </div>
         )}
         {activationMessage && (
           <p className="activationNotice" role="status">
@@ -710,12 +784,6 @@ export function App() {
 
       <section
         className="panelSection activitySection"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            closeActivityOverflow();
-          }
-        }}
-        onMouseLeave={closeActivityOverflow}
       >
         <div className="sectionTitle">
           <h2>Recent activity</h2>
@@ -731,48 +799,25 @@ export function App() {
             aria-label={`View remaining ${overflowActivityCount} activities`}
             className="sectionFooter sessionOverflowTrigger activityOverflowTrigger"
             onFocus={() => {
-              setIsSessionOverflowOpen(false);
-              setIsActivityOverflowOpen(true);
+              showOverflowOverlay("activity");
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                setIsActivityOverflowOpen((isOpen) => !isOpen);
+                showOverflowOverlay("activity");
               } else if (event.key === "Escape") {
                 event.preventDefault();
-                closeActivityOverflow();
+                hideOverflowOverlay();
               }
             }}
             onMouseEnter={() => {
-              setIsSessionOverflowOpen(false);
-              setIsActivityOverflowOpen(true);
+              showOverflowOverlay("activity");
             }}
             type="button"
           >
             <span>Remaining {overflowActivityCount}</span>
             <span>View &gt;</span>
           </button>
-        )}
-        {isActivityOverflowOpen && overflowActivityCount > 0 && (
-          <div
-            className={`sessionOverflowPanel activityOverflowPanel ${
-              overflowActivityCount > 10 ? "scrollable" : ""
-            }`}
-            data-testid="activity-overflow-panel"
-            style={
-              overflowActivityCount > 10
-                ? {
-                    maxHeight: 286,
-                    overflowY: "auto",
-                    overscrollBehavior: "contain",
-                  }
-                : undefined
-            }
-          >
-            {overflowRecentActivity.map((item) => (
-              <ActivityRow item={item} key={item.id} />
-            ))}
-          </div>
         )}
       </section>
 
