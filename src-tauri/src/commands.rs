@@ -114,10 +114,15 @@ pub fn hide_popover(app_handle: AppHandle<Wry>) {
 }
 
 #[tauri::command]
-pub fn show_overflow_overlay(app_handle: AppHandle<Wry>, kind: String) -> Result<(), String> {
+pub fn show_overflow_overlay(
+    app_handle: AppHandle<Wry>,
+    kind: String,
+    anchor_y: Option<f64>,
+) -> Result<(), String> {
     let kind = crate::overlay_window::OverlayKind::from_str(&kind)
         .ok_or_else(|| format!("unknown overflow overlay kind: {kind}"))?;
-    crate::overlay_window::show_overlay(&app_handle, kind).map_err(|error| error.to_string())
+    crate::overlay_window::show_overlay(&app_handle, kind, anchor_y)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

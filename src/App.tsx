@@ -431,8 +431,9 @@ export function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
-  const showOverflowOverlay = useCallback((kind: OverlayKind) => {
-    void invoke("show_overflow_overlay", { kind });
+  const showOverflowOverlay = useCallback((kind: OverlayKind, anchor: HTMLElement | null) => {
+    const anchorY = anchor?.getBoundingClientRect().top ?? null;
+    void invoke("show_overflow_overlay", { kind, anchorY });
   }, []);
   const hideOverflowOverlay = useCallback(() => {
     void invoke("hide_overflow_overlay");
@@ -754,20 +755,20 @@ export function App() {
           <button
             aria-label={`View remaining ${overflowSessionCount} sessions`}
             className="sectionFooter sessionOverflowTrigger"
-            onFocus={() => {
-              showOverflowOverlay("sessions");
+            onFocus={(event) => {
+              showOverflowOverlay("sessions", event.currentTarget);
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                showOverflowOverlay("sessions");
+                showOverflowOverlay("sessions", event.currentTarget);
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 hideOverflowOverlay();
               }
             }}
-            onMouseEnter={() => {
-              showOverflowOverlay("sessions");
+            onMouseEnter={(event) => {
+              showOverflowOverlay("sessions", event.currentTarget);
             }}
             type="button"
           >
@@ -798,20 +799,20 @@ export function App() {
           <button
             aria-label={`View remaining ${overflowActivityCount} activities`}
             className="sectionFooter sessionOverflowTrigger activityOverflowTrigger"
-            onFocus={() => {
-              showOverflowOverlay("activity");
+            onFocus={(event) => {
+              showOverflowOverlay("activity", event.currentTarget);
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                showOverflowOverlay("activity");
+                showOverflowOverlay("activity", event.currentTarget);
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 hideOverflowOverlay();
               }
             }}
-            onMouseEnter={() => {
-              showOverflowOverlay("activity");
+            onMouseEnter={(event) => {
+              showOverflowOverlay("activity", event.currentTarget);
             }}
             type="button"
           >

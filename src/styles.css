@@ -52,12 +52,13 @@ button {
 
 .overlayWindow {
   width: 100vw;
-  min-height: 100vh;
+  height: 100vh;
   display: grid;
   align-content: start;
   gap: 0;
   padding: 5px;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 0.5px solid rgba(78, 82, 90, 0.22);
   border-radius: 8px;
   background:
@@ -70,11 +71,6 @@ button {
   -webkit-backdrop-filter: blur(44px) saturate(190%) brightness(1.08);
   backdrop-filter: blur(44px) saturate(190%) brightness(1.08);
   color: #24272d;
-}
-
-.overlayWindow.scrollable {
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .overlayWindow::-webkit-scrollbar {

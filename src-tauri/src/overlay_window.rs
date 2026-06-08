@@ -7,8 +7,8 @@ const MAIN_WINDOW_LABEL: &str = "main";
 pub const OVERLAY_WINDOW_LABEL: &str = "overflow-overlay";
 const OVERLAY_GAP: i32 = 8;
 const OVERLAY_WIDTH: u32 = 300;
-const SESSION_OVERLAY_HEIGHT: u32 = 286;
-const ACTIVITY_OVERLAY_HEIGHT: u32 = 318;
+const SESSION_OVERLAY_HEIGHT: u32 = 280;
+const ACTIVITY_OVERLAY_HEIGHT: u32 = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayKind {
@@ -40,7 +40,11 @@ impl OverlayKind {
     }
 }
 
-pub fn show_overlay(app: &AppHandle<Wry>, kind: OverlayKind) -> tauri::Result<()> {
+pub fn show_overlay(
+    app: &AppHandle<Wry>,
+    kind: OverlayKind,
+    anchor_y: Option<f64>,
+) -> tauri::Result<()> {
     let Some(main_window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return Ok(());
     };
@@ -48,7 +52,15 @@ pub fn show_overlay(app: &AppHandle<Wry>, kind: OverlayKind) -> tauri::Result<()
     let main_position = main_window.outer_position()?;
     let main_size = main_window.outer_size()?;
     let monitor = main_window.current_monitor()?;
-    let position = overlay_position(main_position, main_size, kind.size(), monitor.as_ref());
+    let scale_factor = main_window.scale_factor().unwrap_or(1.0);
+    let anchor_offset_y = anchor_y.map(|value| (value * scale_factor).round() as i32);
+    let position = overlay_position(
+        main_position,
+        main_size,
+        kind.size(),
+        anchor_offset_y,
+        monitor.as_ref(),
+    );
 
     overlay.set_size(Size::Physical(kind.size()))?;
     overlay.set_position(Position::Physical(position))?;
@@ -125,6 +137,7 @@ pub fn overlay_position(
     main_position: PhysicalPosition<i32>,
     main_size: PhysicalSize<u32>,
     overlay_size: PhysicalSize<u32>,
+    anchor_offset_y: Option<i32>,
     monitor: Option<&tauri::Monitor>,
 ) -> PhysicalPosition<i32> {
     let right_x = main_position.x + main_size.width as i32 + OVERLAY_GAP;
@@ -141,7 +154,18 @@ pub fn overlay_position(
         right_x
     };
 
-    PhysicalPosition::new(x, main_position.y)
+    let preferred_y = main_position.y + anchor_offset_y.unwrap_or(0);
+    let y = if let Some(monitor) = monitor {
+        let work_area = monitor.work_area();
+        let work_bottom = work_area.position.y + work_area.size.height as i32;
+        preferred_y
+            .min(work_bottom - overlay_size.height as i32)
+            .max(work_area.position.y)
+    } else {
+        preferred_y
+    };
+
+    PhysicalPosition::new(x, y)
 }
 
 #[cfg(test)]
@@ -155,8 +179,22 @@ mod tests {
             PhysicalSize::new(400, 620),
             PhysicalSize::new(300, 286),
             None,
+            None,
         );
 
         assert_eq!(position, PhysicalPosition::new(508, 40));
+    }
+
+    #[test]
+    fn positions_overlay_at_anchor_y() {
+        let position = overlay_position(
+            PhysicalPosition::new(100, 40),
+            PhysicalSize::new(400, 620),
+            PhysicalSize::new(300, 286),
+            Some(220),
+            None,
+        );
+
+        assert_eq!(position, PhysicalPosition::new(508, 260));
     }
 }
