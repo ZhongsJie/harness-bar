@@ -59,10 +59,18 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
             hide_window(window);
         }
         WindowEvent::Focused(false) if window.label() == MAIN_WINDOW_LABEL => {
-            hide_window(window);
+            if should_hide_main_on_focus_loss(crate::overlay_window::is_overlay_visible(
+                window.app_handle(),
+            )) {
+                hide_window(window);
+            }
         }
         _ => {}
     }
+}
+
+fn should_hide_main_on_focus_loss(is_overlay_visible: bool) -> bool {
+    !is_overlay_visible
 }
 
 fn configure_popover_window(window: &WebviewWindow) -> tauri::Result<()> {
@@ -169,5 +177,11 @@ mod tests {
         let position = popover_position_for_tray_rect(tray_rect, PhysicalSize::new(401, 620));
 
         assert_eq!(position, PhysicalPosition::new(-88, 28));
+    }
+
+    #[test]
+    fn keeps_main_visible_when_overlay_is_visible() {
+        assert!(!should_hide_main_on_focus_loss(true));
+        assert!(should_hide_main_on_focus_loss(false));
     }
 }

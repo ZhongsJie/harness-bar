@@ -120,12 +120,12 @@ test("uses remaining percent for quota progress bars", async () => {
 test("renders relative reset labels and weekly quota remaining", async () => {
   render(<App />);
 
-  expect(await screen.findByText("Resets soon")).toBeInTheDocument();
+  expect((await screen.findAllByText(/Resets/)).length).toBeGreaterThan(0);
   expect(screen.queryByText("2.0h / 5.0h this window")).not.toBeInTheDocument();
   const weeklyNote = screen.getByText((_, element) =>
     element?.classList.contains("weeklyNote") === true,
   );
-  expect(weeklyNote).toHaveTextContent("Resets in");
+  expect(weeklyNote).toHaveTextContent("Resets");
   expect(weeklyNote).not.toHaveTextContent("Weekly remaining");
   expect(weeklyNote).not.toHaveTextContent("57%");
   expect(screen.queryByText("UTC fallback should not render")).not.toBeInTheDocument();

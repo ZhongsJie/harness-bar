@@ -62,6 +62,12 @@ pub fn hide_overlay(app: &AppHandle<Wry>) {
     }
 }
 
+pub fn is_overlay_visible(app: &AppHandle<Wry>) -> bool {
+    app.get_webview_window(OVERLAY_WINDOW_LABEL)
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false)
+}
+
 pub fn handle_window_event(app: &AppHandle<Wry>, label: &str, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } if label == OVERLAY_WINDOW_LABEL => {
