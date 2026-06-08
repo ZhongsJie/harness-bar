@@ -71,6 +71,77 @@ const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
 const HEATMAP_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const HEATMAP_DAY_LABELS = new Set(["Tue", "Thu", "Sat"]);
 
+function devMockSessionCount(): number | null {
+  if (!import.meta.env.DEV || typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("mockSessions");
+  if (!value) return null;
+  const count = Number.parseInt(value, 10);
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return Math.min(count, 24);
+}
+
+function buildDevMockSummary(sessionCount: number): AppSummary {
+  const now = Date.now();
+  return {
+    provider: {
+      id: "codex",
+      name: "Codex",
+      status: "waiting",
+      usagePercent: 31,
+      usageSource: "estimated",
+      resetLabel: "Resets in 2h 12m",
+      fiveHourResetAt: new Date(now + 2.2 * 60 * 60 * 1000).toISOString(),
+      fiveHourUsedSeconds: 5_580,
+      fiveHourLimitSeconds: 18_000,
+      fiveHourUsagePercent: 31,
+      weeklyUsagePercent: 42,
+      weeklyResetAt: new Date(now + 4.6 * 24 * 60 * 60 * 1000).toISOString(),
+      weeklyUsedSeconds: 42 * 60 * 60,
+      currentSessionSeconds: 2_340,
+      sessionCountThisWeek: sessionCount,
+      tasksThisWeek: 0,
+      tokenCountThisWeek: 182_400_000,
+      activeSecondsThisWeek: 42 * 60 * 60,
+      interventionsThisWeek: 2,
+      averageTaskSeconds: 1_160,
+      planLabel: "ChatGPT Plus",
+      modelLabel: "GPT-5.1-Codex",
+      creditsLabel: "mock",
+    },
+    weeklyUsage: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, index) => ({
+      day,
+      percent: 12 + index * 7,
+      hourlyPercents: Array.from({ length: 24 }, (_, hour) =>
+        Math.min(100, Math.max(0, (index + 1) * 8 + (hour % 6) * 7)),
+      ),
+      source: "estimated",
+    })),
+    recentActivity: Array.from({ length: 6 }, (_, index) => ({
+      id: `mock-activity-${index + 1}`,
+      title: index === 0 ? "Waiting for approval" : `Mock task ${index + 1} completed`,
+      kind: index === 0 ? "warning" : "success",
+      occurredLabel: `${index + 1}m ago`,
+      sessionLabel: `mock-${String(index + 1).padStart(2, "0")}`,
+    })),
+    sessionSummaries: Array.from({ length: sessionCount }, (_, index) => {
+      const newestFirst = sessionCount - index;
+      const latestEventAt = new Date(now - index * 5 * 60 * 1000).toISOString();
+      return {
+        sessionId: `mock-session-${String(newestFirst).padStart(2, "0")}-abcdef`,
+        workspace: `/tmp/mock-project-${newestFirst}`,
+        startedAt: new Date(now - (index + 1) * 18 * 60 * 1000).toISOString(),
+        endedAt: null,
+        latestEventAt,
+        activeSeconds: (index + 1) * 420,
+        taskCount: 0,
+        tokenCount: index % 3 === 0 ? 520_000_000 : (index + 1) * 1_250_000,
+        status: index === 1 ? "waiting" : "active",
+        hasIntervention: index === 1,
+      };
+    }),
+  };
+}
+
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(1)}h`;
 }
@@ -255,6 +326,16 @@ export function App() {
     setResizeRequestVersion((version) => version + 1);
   }, []);
   const refreshSummary = useCallback(() => {
+    const mockSessionCount = devMockSessionCount();
+    if (mockSessionCount !== null) {
+      hasLoadedSummary.current = true;
+      setSummary(buildDevMockSummary(mockSessionCount));
+      setInitialLoadFailed(false);
+      if (isPopoverVisible.current && !didResizeForCurrentOpen.current) {
+        requestPopoverResize();
+      }
+      return;
+    }
     invoke<AppSummary>("get_app_summary")
       .then((nextSummary) => {
         hasLoadedSummary.current = true;

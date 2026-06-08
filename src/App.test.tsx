@@ -62,6 +62,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 afterEach(() => {
   cleanup();
+  window.history.pushState({}, "", "/");
   visibilityHandlers.length = 0;
   summaryUpdatedHandlers.length = 0;
   invokeMock.mockReset();
@@ -559,6 +560,29 @@ test("remaining sessions panel supports keyboard toggle, escape close, and scrol
 
   fireEvent.keyDown(trigger, { key: " " });
   expect(await screen.findByTestId("session-overflow-panel")).toBeInTheDocument();
+});
+
+test("renders ten sessions from the dev mock query parameter", async () => {
+  window.history.pushState({}, "", "/?mockSessions=10");
+
+  render(<App />);
+
+  expect(await screen.findByText("mock-project-9")).toBeInTheDocument();
+  expect(screen.getByText("mock-project-10")).toBeInTheDocument();
+  expect(screen.getByText("mock-project-8")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "View remaining 7 sessions" })).toHaveTextContent(
+    "Remaining 7",
+  );
+  expect(commandCallCount("get_app_summary")).toBe(0);
+
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "View remaining 7 sessions" }));
+
+  const panel = await screen.findByTestId("session-overflow-panel");
+  expect(panel).toHaveTextContent("mock-project-7");
+  expect(panel).toHaveTextContent("mock-project-1");
+  expect(panel).not.toHaveTextContent("mock-project-9");
+  expect(panel).not.toHaveTextContent("mock-project-10");
+  expect(panel).not.toHaveTextContent("mock-project-8");
 });
 
 test("hides the popover before activating a session row", async () => {
