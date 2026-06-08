@@ -291,6 +291,24 @@ function SessionRow({
   );
 }
 
+function ActivityRow({ item }: { item: ActivityItem }) {
+  return (
+    <div className="activityItem">
+      <span className={`activityIcon ${item.kind}`}>
+        {item.kind === "code" && <Code2 size={13} />}
+        {item.kind === "success" && <CheckCircle2 size={13} />}
+        {item.kind === "warning" && <AlertCircle size={13} />}
+        {item.kind === "review" && <FileText size={13} />}
+      </span>
+      <span className="activityCopy">
+        <strong>{item.title}</strong>
+        <em>{item.sessionLabel ?? "global"}</em>
+      </span>
+      <span className="activityTime">{item.occurredLabel}</span>
+    </div>
+  );
+}
+
 export function App() {
   const popoverRef = useRef<HTMLElement | null>(null);
   const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
@@ -298,8 +316,12 @@ export function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
   const [isSessionOverflowOpen, setIsSessionOverflowOpen] = useState(false);
+  const [isActivityOverflowOpen, setIsActivityOverflowOpen] = useState(false);
   const closeSessionOverflow = useCallback(() => {
     setIsSessionOverflowOpen(false);
+  }, []);
+  const closeActivityOverflow = useCallback(() => {
+    setIsActivityOverflowOpen(false);
   }, []);
   const activateSession = useCallback(async (sessionId: string) => {
     setIsSessionOverflowOpen(false);
@@ -312,7 +334,6 @@ export function App() {
       setActivationMessage(result.message);
     }
   }, []);
-  const [isActivityExpanded, setIsActivityExpanded] = useState(false);
   const [summary, setSummary] = useState<AppSummary | null>(null);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -378,6 +399,7 @@ export function App() {
         refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
       } else {
         setIsSessionOverflowOpen(false);
+        setIsActivityOverflowOpen(false);
       }
     });
     const unlistenSummaryUpdated = listen("harness-bar://summary-updated", () => {
@@ -407,19 +429,21 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!isSessionOverflowOpen) return;
+    if (!isSessionOverflowOpen && !isActivityOverflowOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsSessionOverflowOpen(false);
+        setIsActivityOverflowOpen(false);
       }
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [isSessionOverflowOpen]);
+  }, [isSessionOverflowOpen, isActivityOverflowOpen]);
 
   useEffect(() => {
     if (isProviderModalOpen || isAboutOpen || isSettingsOpen) {
       setIsSessionOverflowOpen(false);
+      setIsActivityOverflowOpen(false);
     }
   }, [isProviderModalOpen, isAboutOpen, isSettingsOpen]);
 
@@ -432,7 +456,7 @@ export function App() {
     isProviderModalOpen,
     isAboutOpen,
     isSettingsOpen,
-    isActivityExpanded,
+    isActivityOverflowOpen,
     isSessionOverflowOpen,
     activationMessage,
   ]);
@@ -499,6 +523,9 @@ export function App() {
       : remainingPercent(provider.weeklyUsagePercent);
   const weeklyTokenLabel = formatTokens(provider.tokenCountThisWeek);
   const heatmapUsage = weeklyUsage.length > 0 ? weeklyUsage : EMPTY_WEEKLY_USAGE;
+  const visibleRecentActivity = recentActivity.slice(0, 3);
+  const overflowRecentActivity = recentActivity.slice(3);
+  const overflowActivityCount = overflowRecentActivity.length;
 
   return (
     <main className="popover" ref={popoverRef}>
@@ -628,7 +655,10 @@ export function App() {
           <button
             aria-label={`View remaining ${overflowSessionCount} sessions`}
             className="sectionFooter sessionOverflowTrigger"
-            onFocus={() => setIsSessionOverflowOpen(true)}
+            onFocus={() => {
+              setIsActivityOverflowOpen(false);
+              setIsSessionOverflowOpen(true);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
@@ -638,7 +668,10 @@ export function App() {
                 closeSessionOverflow();
               }
             }}
-            onMouseEnter={() => setIsSessionOverflowOpen(true)}
+            onMouseEnter={() => {
+              setIsActivityOverflowOpen(false);
+              setIsSessionOverflowOpen(true);
+            }}
             type="button"
           >
             <span>Remaining {overflowSessionCount}</span>
@@ -675,37 +708,72 @@ export function App() {
         )}
       </section>
 
-      <section className="panelSection activitySection">
+      <section
+        className="panelSection activitySection"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            closeActivityOverflow();
+          }
+        }}
+        onMouseLeave={closeActivityOverflow}
+      >
         <div className="sectionTitle">
           <h2>Recent activity</h2>
           <span className="disclosureHint">›</span>
         </div>
-        <div
-          className={`activityList ${isActivityExpanded ? "expanded" : ""}`}
-          data-testid="activity-list"
-        >
-          {(isActivityExpanded ? recentActivity : recentActivity.slice(0, 3)).map((item) => (
-            <div className="activityItem" key={item.id}>
-              <span className={`activityIcon ${item.kind}`}>
-                {item.kind === "code" && <Code2 size={13} />}
-                {item.kind === "success" && <CheckCircle2 size={13} />}
-                {item.kind === "warning" && <AlertCircle size={13} />}
-                {item.kind === "review" && <FileText size={13} />}
-              </span>
-              <span className="activityCopy">
-                <strong>{item.title}</strong>
-                <em>{item.sessionLabel ?? "global"}</em>
-              </span>
-              <span className="activityTime">{item.occurredLabel}</span>
-            </div>
+        <div className="activityList" data-testid="activity-list">
+          {visibleRecentActivity.map((item) => (
+            <ActivityRow item={item} key={item.id} />
           ))}
         </div>
-        <div className="sectionFooter">
-          <span>{provider.tasksThisWeek} tasks</span>
-          <button onClick={() => setIsActivityExpanded((expanded) => !expanded)}>
-            {isActivityExpanded ? "Collapse" : "View all"}
+        {overflowActivityCount > 0 && (
+          <button
+            aria-label={`View remaining ${overflowActivityCount} activities`}
+            className="sectionFooter sessionOverflowTrigger activityOverflowTrigger"
+            onFocus={() => {
+              setIsSessionOverflowOpen(false);
+              setIsActivityOverflowOpen(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                setIsActivityOverflowOpen((isOpen) => !isOpen);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                closeActivityOverflow();
+              }
+            }}
+            onMouseEnter={() => {
+              setIsSessionOverflowOpen(false);
+              setIsActivityOverflowOpen(true);
+            }}
+            type="button"
+          >
+            <span>Remaining {overflowActivityCount}</span>
+            <span>View &gt;</span>
           </button>
-        </div>
+        )}
+        {isActivityOverflowOpen && overflowActivityCount > 0 && (
+          <div
+            className={`sessionOverflowPanel activityOverflowPanel ${
+              overflowActivityCount > 10 ? "scrollable" : ""
+            }`}
+            data-testid="activity-overflow-panel"
+            style={
+              overflowActivityCount > 10
+                ? {
+                    maxHeight: 286,
+                    overflowY: "auto",
+                    overscrollBehavior: "contain",
+                  }
+                : undefined
+            }
+          >
+            {overflowRecentActivity.map((item) => (
+              <ActivityRow item={item} key={item.id} />
+            ))}
+          </div>
+        )}
       </section>
 
       <section aria-label="Plan and model" className="panelSection planRow">

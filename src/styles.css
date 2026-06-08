@@ -432,12 +432,14 @@ h2 {
 }
 
 .sessionList::-webkit-scrollbar,
-.activityList.expanded::-webkit-scrollbar {
+.activityList.expanded::-webkit-scrollbar,
+.activityOverflowPanel::-webkit-scrollbar {
   width: 6px;
 }
 
 .sessionList::-webkit-scrollbar-thumb,
-.activityList.expanded::-webkit-scrollbar-thumb {
+.activityList.expanded::-webkit-scrollbar-thumb,
+.activityOverflowPanel::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: rgba(138, 146, 159, 0.45);
 }
@@ -610,6 +612,7 @@ h2 {
 }
 
 .activitySection {
+  position: relative;
   padding-bottom: 8px;
 }
 
@@ -623,6 +626,11 @@ h2 {
   max-height: 78px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.activityOverflowPanel {
+  top: 28px;
+  width: 300px;
 }
 
 .activityItem {

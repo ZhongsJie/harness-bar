@@ -282,7 +282,7 @@ test("refreshes visible popover when a hook updates the summary", async () => {
   expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
-test("expands recent activity into a scrollable list and collapses it again", async () => {
+test("opens recent activity overflow panel from the remaining row", async () => {
   invokeMock.mockResolvedValueOnce({
     ...summaryResponse,
     recentActivity: [
@@ -299,17 +299,22 @@ test("expands recent activity into a scrollable list and collapses it again", as
   expect(await screen.findByText("Activity three")).toBeInTheDocument();
   expect(screen.queryByText("Activity four")).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "View all" }));
+  const trigger = screen.getByRole("button", { name: "View remaining 3 activities" });
+  expect(trigger).toHaveTextContent("Remaining 3");
+  expect(trigger).toHaveTextContent("View >");
 
-  expect(screen.getByText("Activity four")).toBeInTheDocument();
-  expect(screen.getByText("Activity five")).toBeInTheDocument();
-  expect(screen.getByText("Activity six")).toBeInTheDocument();
+  fireEvent.mouseEnter(trigger);
+
+  const panel = await screen.findByTestId("activity-overflow-panel");
+  expect(panel).toHaveClass("activityOverflowPanel");
+  expect(panel).toHaveTextContent("Activity four");
+  expect(panel).toHaveTextContent("Activity five");
+  expect(panel).toHaveTextContent("Activity six");
+  expect(panel).toHaveTextContent("global");
   expect(screen.getAllByText("019e6df4")).toHaveLength(5);
-  expect(screen.getByText("global")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Collapse" })).toBeInTheDocument();
-  expect(screen.getByTestId("activity-list")).toHaveClass("expanded");
+  expect(screen.getByTestId("activity-list")).not.toHaveClass("expanded");
 
-  fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+  fireEvent.mouseLeave(screen.getByText("Recent activity").closest("section")!);
 
   expect(screen.queryByText("Activity four")).not.toBeInTheDocument();
 });
