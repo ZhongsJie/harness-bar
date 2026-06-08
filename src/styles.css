@@ -58,6 +58,7 @@ button {
   gap: 0;
   padding: 5px;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   border: 0.5px solid rgba(78, 82, 90, 0.22);
   border-radius: 8px;

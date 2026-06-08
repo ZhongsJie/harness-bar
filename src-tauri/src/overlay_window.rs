@@ -6,7 +6,7 @@ use tauri::{
 const MAIN_WINDOW_LABEL: &str = "main";
 pub const OVERLAY_WINDOW_LABEL: &str = "overflow-overlay";
 const OVERLAY_GAP: i32 = 8;
-const OVERLAY_WIDTH: u32 = 300;
+const OVERLAY_WIDTH: u32 = 360;
 const SESSION_OVERLAY_HEIGHT: u32 = 280;
 const ACTIVITY_OVERLAY_HEIGHT: u32 = 300;
 
