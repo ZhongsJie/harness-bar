@@ -15,7 +15,7 @@ const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
 const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
 const POPOVER_WIDTH: f64 = 400.0;
 const MIN_POPOVER_HEIGHT: f64 = 320.0;
-const MAX_POPOVER_HEIGHT: f64 = 760.0;
+const MAX_POPOVER_HEIGHT: f64 = 1100.0;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,10 +118,11 @@ pub fn show_overflow_overlay(
     app_handle: AppHandle<Wry>,
     kind: String,
     anchor_y: Option<f64>,
+    item_count: Option<u32>,
 ) -> Result<(), String> {
     let kind = crate::overlay_window::OverlayKind::from_str(&kind)
         .ok_or_else(|| format!("unknown overflow overlay kind: {kind}"))?;
-    crate::overlay_window::show_overlay(&app_handle, kind, anchor_y)
+    crate::overlay_window::show_overlay(&app_handle, kind, anchor_y, item_count.unwrap_or(0))
         .map_err(|error| error.to_string())
 }
 
@@ -195,6 +196,9 @@ async fn build_app_summary_from_storage_and_cli_usage_for_timezone(
 ) -> anyhow::Result<AppSummaryView> {
     let week_start = start_of_week(now, timezone);
     let five_hour_start = now - Duration::seconds(FIVE_HOUR_LIMIT_SECONDS);
+    storage
+        .delete_codex_events_before("codex", week_start)
+        .await?;
     let sessions = storage.list_codex_sessions_since(week_start).await?;
     let live_sessions: Vec<&StoredCodexSession> = sessions
         .iter()
@@ -281,7 +285,7 @@ async fn build_app_summary_from_storage_and_cli_usage_for_timezone(
         "disconnected"
     };
 
-    let recent_events = storage.list_codex_events("codex", 12).await?;
+    let recent_events = storage.list_codex_events_since("codex", week_start).await?;
 
     let session_summaries: Vec<SessionSummaryView> = live_sessions
         .iter()

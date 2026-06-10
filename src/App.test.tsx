@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App, type AppSummary } from "./App";
 
 const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpdatedHandlers } = vi.hoisted(() => {
@@ -60,9 +60,17 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: listenMock,
 }));
 
+beforeEach(() => {
+  Object.defineProperty(window, "__TAURI_INTERNALS__", {
+    configurable: true,
+    value: {},
+  });
+});
+
 afterEach(() => {
   cleanup();
   window.history.pushState({}, "", "/");
+  delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   visibilityHandlers.length = 0;
   summaryUpdatedHandlers.length = 0;
   invokeMock.mockReset();
@@ -91,6 +99,18 @@ test("shows load error when the first summary request fails", async () => {
 
   expect(await screen.findByText("Unable to load usage")).toBeInTheDocument();
   expect(screen.queryByText("68%")).not.toBeInTheDocument();
+});
+
+test("falls back to dev mock content when previewing without the Tauri runtime", async () => {
+  delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+
+  render(<App />);
+
+  expect(await screen.findByText("mock-project-10")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "View remaining 7 sessions" })).toHaveTextContent(
+    "Remaining 7",
+  );
+  expect(commandCallCount("get_app_summary")).toBe(0);
 });
 
 test("renders waiting badge from app summary command", async () => {
@@ -244,6 +264,90 @@ test("refreshes immediately on show and every minute while visible", async () =>
   expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
+test("refreshes when the popover window receives focus even if visibility event is missed", async () => {
+  render(<App />);
+
+  expect(await screen.findByText("No active sessions")).toBeInTheDocument();
+  expect(commandCallCount("get_app_summary")).toBe(1);
+
+  invokeMock.mockResolvedValueOnce({
+    ...summaryResponse,
+    sessionSummaries: [
+      {
+        sessionId: "new-session-123",
+        workspace: "/tmp/new-terminal-project",
+        startedAt: "2026-06-10T10:00:00Z",
+        endedAt: null,
+        latestEventAt: "2026-06-10T10:01:00Z",
+        activeSeconds: 60,
+        taskCount: 1,
+        tokenCount: 1234,
+        status: "active",
+        hasIntervention: false,
+      },
+    ],
+  });
+
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  expect(await screen.findByText("new-terminal-project")).toBeInTheDocument();
+  expect(commandCallCount("get_app_summary")).toBe(2);
+});
+
+test("keeps the click-to-show refresh when an older summary request finishes later", async () => {
+  const pendingSummaryRequests: Array<(summary: AppSummary) => void> = [];
+  const initialSummary = {
+    ...summaryResponse,
+    provider: {
+      ...summaryResponse.provider,
+      usagePercent: 80,
+      fiveHourUsagePercent: 80,
+    },
+  };
+  const showSummary = {
+    ...summaryResponse,
+    provider: {
+      ...summaryResponse.provider,
+      usagePercent: 10,
+      fiveHourUsagePercent: 10,
+    },
+  };
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_app_summary") {
+      return new Promise<AppSummary>((resolve) => {
+        pendingSummaryRequests.push(resolve);
+      });
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+  await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
+  await waitFor(() => expect(pendingSummaryRequests.length).toBeGreaterThanOrEqual(1));
+  const requestCountBeforeShow = pendingSummaryRequests.length;
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+  });
+  await waitFor(() => expect(pendingSummaryRequests.length).toBeGreaterThan(requestCountBeforeShow));
+  const oldRequests = pendingSummaryRequests.slice(0, -1);
+  const showRequest = pendingSummaryRequests[pendingSummaryRequests.length - 1];
+
+  await act(async () => {
+    showRequest(showSummary);
+  });
+  expect(await screen.findByText("90%")).toBeInTheDocument();
+
+  await act(async () => {
+    oldRequests.forEach((resolve) => resolve(initialSummary));
+  });
+
+  expect(screen.getByText("90%")).toBeInTheDocument();
+  expect(screen.queryByText("20%")).not.toBeInTheDocument();
+});
+
 test("keeps the previous summary when a refresh fails", async () => {
   invokeMock.mockResolvedValueOnce(summaryResponse).mockRejectedValueOnce(new Error("offline"));
   render(<App />);
@@ -282,6 +386,81 @@ test("refreshes visible popover when a hook updates the summary", async () => {
   expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
+test("includes popover border box chrome when resizing the visible popover", async () => {
+  render(<App />);
+
+  const popover = await screen.findByRole("main");
+  Object.defineProperty(popover, "scrollHeight", {
+    configurable: true,
+    value: 508,
+  });
+  const getComputedStyleSpy = vi
+    .spyOn(window, "getComputedStyle")
+    .mockReturnValue({
+      marginTop: "0px",
+      marginBottom: "0px",
+      borderTopWidth: "1px",
+      borderBottomWidth: "1px",
+    } as unknown as CSSStyleDeclaration);
+
+  await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+  });
+
+  await waitFor(() => {
+    expect(invokeMock).toHaveBeenCalledWith("resize_popover_height", { height: 510 });
+  });
+  getComputedStyleSpy.mockRestore();
+});
+
+test("resizes again after visible popover content replaces loading state", async () => {
+  let resolveSummary!: (summary: AppSummary) => void;
+  const summaryPromise = new Promise<AppSummary>((resolve) => {
+    resolveSummary = resolve;
+  });
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_app_summary") {
+      return summaryPromise;
+    }
+    return summaryResponse;
+  });
+  const scrollHeightSpy = vi
+    .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+    .mockImplementation(function getScrollHeight(this: HTMLElement) {
+      return this.textContent?.includes("Loading usage") ? 120 : 960;
+    });
+  const getComputedStyleSpy = vi
+    .spyOn(window, "getComputedStyle")
+    .mockReturnValue({
+      marginTop: "0px",
+      marginBottom: "0px",
+      borderTopWidth: "1px",
+      borderBottomWidth: "1px",
+    } as unknown as CSSStyleDeclaration);
+
+  render(<App />);
+  await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+  });
+  await waitFor(() => {
+    expect(invokeMock).toHaveBeenCalledWith("resize_popover_height", { height: 320 });
+  });
+
+  await act(async () => {
+    resolveSummary(summaryResponse);
+    await summaryPromise;
+  });
+
+  await waitFor(() => {
+    expect(invokeMock).toHaveBeenCalledWith("resize_popover_height", { height: 962 });
+  });
+  scrollHeightSpy.mockRestore();
+  getComputedStyleSpy.mockRestore();
+});
+
 test("opens recent activity overlay window by clicking the remaining row", async () => {
   invokeMock.mockResolvedValueOnce({
     ...summaryResponse,
@@ -310,7 +489,7 @@ test("opens recent activity overlay window by clicking the remaining row", async
 
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
-    expect.objectContaining({ kind: "activity", anchorY: expect.any(Number) }),
+    expect.objectContaining({ kind: "activity", anchorY: expect.any(Number), itemCount: 3 }),
   );
   expect(screen.getByTestId("activity-list")).not.toHaveClass("expanded");
   expect(screen.queryByText("Activity four")).not.toBeInTheDocument();
@@ -470,7 +649,7 @@ test("opens remaining sessions overlay window on overflow footer click", async (
 
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
-    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number) }),
+    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number), itemCount: 2 }),
   );
   expect(screen.queryByText("project-2")).not.toBeInTheDocument();
   expect(screen.queryByText("project-1")).not.toBeInTheDocument();
@@ -500,7 +679,7 @@ test("opens remaining sessions overlay by click and hides it from keyboard", asy
   fireEvent.click(trigger);
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
-    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number) }),
+    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number), itemCount: 1 }),
   );
 
   fireEvent.keyDown(trigger, { key: "Escape" });
@@ -520,9 +699,9 @@ test("renders and activates sessions from the overlay window route", async () =>
             startedAt: `2026-06-01T02:3${index}:00Z`,
             endedAt: null,
             latestEventAt: `2026-06-01T02:4${index}:00Z`,
-            activeSeconds: 120 + index,
+            activeSeconds: index === 0 ? 3600 : 120 + index,
             taskCount: 1,
-            tokenCount: null,
+            tokenCount: index === 0 ? 1_200_000 : null,
             status: "active",
             hasIntervention: false,
           })),
@@ -539,7 +718,13 @@ test("renders and activates sessions from the overlay window route", async () =>
 
   render(<App />);
 
-  fireEvent.click(await screen.findByRole("button", { name: /panel-1/ }));
+  const firstSession = await screen.findByRole("button", { name: /panel-1/ });
+  expect(firstSession).toHaveTextContent("panel-1");
+  expect(firstSession).toHaveTextContent("panel-se");
+  expect(firstSession).not.toHaveTextContent("1.2M");
+  expect(firstSession).not.toHaveTextContent("1.0h");
+
+  fireEvent.click(firstSession);
 
   await waitFor(() => {
     expect(invokeMock.mock.calls.slice(-2)).toEqual([
@@ -571,11 +756,6 @@ test("sessions overlay route supports scroll cap", async () => {
 
   const overlay = await screen.findByRole("main");
   expect(overlay).toHaveClass("overlayWindow", "scrollable");
-  expect(overlay).toHaveStyle({
-    maxHeight: "258px",
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-  });
   expect(overlay).toHaveTextContent("many-11");
   expect(overlay).toHaveTextContent("many-1");
   expect(overlay).not.toHaveTextContent("many-14");
@@ -600,7 +780,7 @@ test("renders ten sessions from the dev mock query parameter", async () => {
 
   expect(invokeMock).toHaveBeenCalledWith(
     "show_overflow_overlay",
-    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number) }),
+    expect.objectContaining({ kind: "sessions", anchorY: expect.any(Number), itemCount: 7 }),
   );
 });
 

@@ -413,6 +413,46 @@ impl Storage {
         rows.into_iter().map(row_to_event).collect()
     }
 
+    pub async fn list_codex_events_since(
+        &self,
+        provider_id: &str,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<StoredCodexEvent>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT event_id, event_type, session_id, task_id, occurred_at, payload
+            FROM codex_events
+            WHERE provider_id = ? AND occurred_at >= ?
+            ORDER BY occurred_at DESC
+            "#,
+        )
+        .bind(provider_id)
+        .bind(since.to_rfc3339())
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_event).collect()
+    }
+
+    pub async fn delete_codex_events_before(
+        &self,
+        provider_id: &str,
+        before: DateTime<Utc>,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            DELETE FROM codex_events
+            WHERE provider_id = ? AND occurred_at < ?
+            "#,
+        )
+        .bind(provider_id)
+        .bind(before.to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
     pub async fn list_codex_events_for_session(
         &self,
         session_id: &str,

@@ -389,6 +389,59 @@ async fn recent_activity_returns_multiple_events_with_short_session_labels() {
 }
 
 #[tokio::test]
+async fn recent_activity_keeps_all_current_week_events_and_prunes_older_events() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    record_event(
+        &storage,
+        serde_json::json!({
+            "event_id": "previous-week",
+            "event_type": "task.started",
+            "occurred_at": "2026-05-24T23:59:00Z",
+            "session_id": "previous-week",
+            "task_id": "previous-week-task"
+        }),
+    )
+    .await;
+    for index in 0..15 {
+        record_event(
+            &storage,
+            serde_json::json!({
+                "event_id": format!("current-week-{index:02}"),
+                "event_type": "task.started",
+                "occurred_at": format!("2026-05-25T08:{index:02}:00Z"),
+                "session_id": "current-week",
+                "task_id": format!("current-week-task-{index:02}")
+            }),
+        )
+        .await;
+    }
+
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let summary = build_app_summary_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(0).unwrap(),
+    )
+    .await
+    .expect("summary builds");
+
+    assert_eq!(summary.recent_activity.len(), 15);
+    assert_eq!(summary.recent_activity[0].id, "current-week-14");
+    assert!(!summary
+        .recent_activity
+        .iter()
+        .any(|activity| activity.id == "previous-week"));
+
+    let stored_events = storage
+        .list_codex_events("codex", 100)
+        .await
+        .expect("events load");
+    assert!(!stored_events
+        .iter()
+        .any(|event| event.event_id == "previous-week"));
+}
+
+#[tokio::test]
 async fn session_summaries_include_only_recent_unclosed_sessions() {
     let storage = Storage::in_memory().await.expect("storage opens");
     for raw in [

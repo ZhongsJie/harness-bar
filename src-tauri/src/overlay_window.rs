@@ -1,14 +1,16 @@
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Position, Size, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent, Wry,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, Size, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
 
 const MAIN_WINDOW_LABEL: &str = "main";
 pub const OVERLAY_WINDOW_LABEL: &str = "overflow-overlay";
-const OVERLAY_GAP: i32 = 8;
-const OVERLAY_WIDTH: u32 = 360;
-const SESSION_OVERLAY_HEIGHT: u32 = 280;
-const ACTIVITY_OVERLAY_HEIGHT: u32 = 300;
+const OVERLAY_OVERLAP: i32 = 8;
+const OVERLAY_WIDTH: u32 = 292;
+const OVERLAY_VERTICAL_CHROME: u32 = 10;
+const SESSION_OVERLAY_ROW_HEIGHT: u32 = 38;
+const ACTIVITY_OVERLAY_ROW_HEIGHT: u32 = 48;
+const MAX_VISIBLE_OVERLAY_ITEMS: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayKind {
@@ -32,10 +34,10 @@ impl OverlayKind {
         }
     }
 
-    fn height(self) -> u32 {
+    fn row_height(self) -> u32 {
         match self {
-            Self::Sessions => SESSION_OVERLAY_HEIGHT,
-            Self::Activity => ACTIVITY_OVERLAY_HEIGHT,
+            Self::Sessions => SESSION_OVERLAY_ROW_HEIGHT,
+            Self::Activity => ACTIVITY_OVERLAY_ROW_HEIGHT,
         }
     }
 }
@@ -44,6 +46,7 @@ pub fn show_overlay(
     app: &AppHandle<Wry>,
     kind: OverlayKind,
     anchor_y: Option<f64>,
+    item_count: u32,
 ) -> tauri::Result<()> {
     let Some(main_window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return Ok(());
@@ -54,15 +57,17 @@ pub fn show_overlay(
     let monitor = main_window.current_monitor()?;
     let scale_factor = main_window.scale_factor().unwrap_or(1.0);
     let anchor_offset_y = anchor_y.map(|value| (value * scale_factor).round() as i32);
+    let overlay_logical_size = kind.logical_size(item_count);
+    let overlay_physical_size = kind.physical_size(item_count, scale_factor);
     let position = overlay_position(
         main_position,
         main_size,
-        kind.size(),
+        overlay_physical_size,
         anchor_offset_y,
         monitor.as_ref(),
     );
 
-    overlay.set_size(Size::Physical(kind.size()))?;
+    overlay.set_size(Size::Logical(overlay_logical_size))?;
     overlay.set_position(Position::Physical(position))?;
     overlay.show()?;
     Ok(())
@@ -120,7 +125,7 @@ fn overlay_window(
     .resizable(false)
     .transparent(true)
     .focused(false)
-    .inner_size(OVERLAY_WIDTH as f64, kind.height() as f64)
+    .inner_size(OVERLAY_WIDTH as f64, kind.height(1) as f64)
     .parent(main_window)?
     .build()?;
 
@@ -128,8 +133,17 @@ fn overlay_window(
 }
 
 impl OverlayKind {
-    fn size(self) -> PhysicalSize<u32> {
-        PhysicalSize::new(OVERLAY_WIDTH, self.height())
+    fn height(self, item_count: u32) -> u32 {
+        let visible_count = item_count.clamp(1, MAX_VISIBLE_OVERLAY_ITEMS);
+        OVERLAY_VERTICAL_CHROME + (visible_count * self.row_height())
+    }
+
+    fn logical_size(self, item_count: u32) -> LogicalSize<f64> {
+        LogicalSize::new(OVERLAY_WIDTH as f64, self.height(item_count) as f64)
+    }
+
+    fn physical_size(self, item_count: u32, scale_factor: f64) -> PhysicalSize<u32> {
+        self.logical_size(item_count).to_physical(scale_factor)
     }
 }
 
@@ -140,8 +154,8 @@ pub fn overlay_position(
     anchor_offset_y: Option<i32>,
     monitor: Option<&tauri::Monitor>,
 ) -> PhysicalPosition<i32> {
-    let right_x = main_position.x + main_size.width as i32 + OVERLAY_GAP;
-    let left_x = main_position.x - overlay_size.width as i32 - OVERLAY_GAP;
+    let right_x = main_position.x + main_size.width as i32 - OVERLAY_OVERLAP;
+    let left_x = main_position.x - overlay_size.width as i32 + OVERLAY_OVERLAP;
     let x = if let Some(monitor) = monitor {
         let work_area = monitor.work_area();
         let work_right = work_area.position.x + work_area.size.width as i32;
@@ -182,7 +196,7 @@ mod tests {
             None,
         );
 
-        assert_eq!(position, PhysicalPosition::new(508, 40));
+        assert_eq!(position, PhysicalPosition::new(492, 40));
     }
 
     #[test]
@@ -195,6 +209,36 @@ mod tests {
             None,
         );
 
-        assert_eq!(position, PhysicalPosition::new(508, 260));
+        assert_eq!(position, PhysicalPosition::new(492, 260));
+    }
+
+    #[test]
+    fn sizes_session_overlay_to_visible_items_with_ten_item_cap() {
+        assert_eq!(
+            OverlayKind::Sessions.logical_size(1),
+            LogicalSize::new(
+                OVERLAY_WIDTH as f64,
+                (OVERLAY_VERTICAL_CHROME + SESSION_OVERLAY_ROW_HEIGHT) as f64
+            )
+        );
+        assert_eq!(
+            OverlayKind::Sessions.logical_size(12),
+            LogicalSize::new(
+                OVERLAY_WIDTH as f64,
+                (OVERLAY_VERTICAL_CHROME + (MAX_VISIBLE_OVERLAY_ITEMS * SESSION_OVERLAY_ROW_HEIGHT))
+                    as f64
+            )
+        );
+    }
+
+    #[test]
+    fn converts_overlay_size_to_physical_for_positioning() {
+        assert_eq!(
+            OverlayKind::Sessions.physical_size(1, 2.0),
+            PhysicalSize::new(
+                OVERLAY_WIDTH * 2,
+                (OVERLAY_VERTICAL_CHROME + SESSION_OVERLAY_ROW_HEIGHT) * 2
+            )
+        );
     }
 }

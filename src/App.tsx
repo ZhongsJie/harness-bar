@@ -60,7 +60,8 @@ const providerOptions = [
 const USAGE_REFRESH_INTERVAL_MS = 60_000;
 const HOOK_REFRESH_DEBOUNCE_MS = 250;
 const MIN_POPOVER_HEIGHT = 320;
-const MAX_POPOVER_HEIGHT = 760;
+const MAX_POPOVER_HEIGHT = 1100;
+const DEV_PREVIEW_SESSION_COUNT = 10;
 const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
   { day: "Mon", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
   { day: "Tue", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
@@ -80,6 +81,20 @@ function devMockSessionCount(): number | null {
   const count = Number.parseInt(value, 10);
   if (!Number.isFinite(count) || count <= 0) return null;
   return Math.min(count, 24);
+}
+
+function shouldUseDevPreviewMock(): boolean {
+  return (
+    import.meta.env.DEV &&
+    typeof window !== "undefined" &&
+    !("__TAURI_INTERNALS__" in window)
+  );
+}
+
+function isTauriUnavailableError(error: unknown): boolean {
+  if (!import.meta.env.DEV || typeof window === "undefined") return false;
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("__TAURI_INTERNALS__") || message.includes("is not a function");
 }
 
 function buildDevMockSummary(sessionCount: number): AppSummary {
@@ -238,6 +253,16 @@ function heatmapHourlyPercents(day: DailyUsage): number[] {
   return HEATMAP_HOURS.map(() => day.percent);
 }
 
+function verticalBoxChrome(element: HTMLElement): number {
+  const style = window.getComputedStyle(element);
+  return (
+    (Number.parseFloat(style.marginTop) || 0) +
+    (Number.parseFloat(style.marginBottom) || 0) +
+    (Number.parseFloat(style.borderTopWidth) || 0) +
+    (Number.parseFloat(style.borderBottomWidth) || 0)
+  );
+}
+
 function QuotaTooltip({
   label,
   message,
@@ -293,6 +318,34 @@ function SessionRow({
   );
 }
 
+function OverlaySessionRow({
+  session,
+  onActivate,
+}: {
+  session: SessionSummary;
+  onActivate: (sessionId: string) => void;
+}) {
+  return (
+    <div
+      aria-label={`Open ${sessionWorkspaceLabel(session.workspace)} Codex session`}
+      className="overlaySessionItem"
+      onClick={() => onActivate(session.sessionId)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onActivate(session.sessionId);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      title="Open Codex session"
+    >
+      <span className="projectName">{sessionWorkspaceLabel(session.workspace)}</span>
+      <span className="sessionId">{shortSessionLabel(session.sessionId)}</span>
+    </div>
+  );
+}
+
 function ActivityRow({ item }: { item: ActivityItem }) {
   return (
     <div className="activityItem">
@@ -319,10 +372,17 @@ function overlayKindFromLocation(): OverlayKind | null {
 
 function loadSummary(): Promise<AppSummary> {
   const mockSessionCount = devMockSessionCount();
-  if (mockSessionCount !== null) {
-    return Promise.resolve(buildDevMockSummary(mockSessionCount));
+  if (mockSessionCount !== null || shouldUseDevPreviewMock()) {
+    return Promise.resolve(
+      buildDevMockSummary(mockSessionCount ?? DEV_PREVIEW_SESSION_COUNT),
+    );
   }
-  return invoke<AppSummary>("get_app_summary");
+  return invoke<AppSummary>("get_app_summary").catch((error) => {
+    if (isTauriUnavailableError(error)) {
+      return buildDevMockSummary(DEV_PREVIEW_SESSION_COUNT);
+    }
+    throw error;
+  });
 }
 
 function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
@@ -389,21 +449,10 @@ function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
       : overflowRecentActivity.length > 10;
 
   return (
-    <main
-      className={`overlayWindow ${isScrollable ? "scrollable" : ""}`}
-      style={
-        isScrollable
-          ? {
-              maxHeight: kind === "sessions" ? 258 : 286,
-              overflowY: "auto",
-              overscrollBehavior: "contain",
-            }
-          : undefined
-      }
-    >
+    <main className={`overlayWindow ${isScrollable ? "scrollable" : ""}`}>
       {kind === "sessions" &&
         overflowSessionSummaries.map((session) => (
-          <SessionRow
+          <OverlaySessionRow
             key={session.sessionId}
             session={session}
             onActivate={(sessionId) => void activateSession(sessionId)}
@@ -431,9 +480,13 @@ export function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
-  const showOverflowOverlay = useCallback((kind: OverlayKind, anchor: HTMLElement | null) => {
+  const showOverflowOverlay = useCallback((
+    kind: OverlayKind,
+    anchor: HTMLElement | null,
+    itemCount: number,
+  ) => {
     const anchorY = anchor?.getBoundingClientRect().top ?? null;
-    void invoke("show_overflow_overlay", { kind, anchorY });
+    void invoke("show_overflow_overlay", { kind, anchorY, itemCount });
   }, []);
   const hideOverflowOverlay = useCallback(() => {
     void invoke("hide_overflow_overlay");
@@ -456,31 +509,30 @@ export function App() {
   const didResizeForCurrentOpen = useRef(false);
   const isPopoverVisible = useRef(false);
   const hasLoadedSummary = useRef(false);
+  const latestSummaryRequestId = useRef(0);
   const [resizeRequestVersion, setResizeRequestVersion] = useState(0);
   const requestPopoverResize = useCallback(() => {
     setResizeRequestVersion((version) => version + 1);
   }, []);
   const refreshSummary = useCallback(() => {
-    const mockSessionCount = devMockSessionCount();
-    if (mockSessionCount !== null) {
-      hasLoadedSummary.current = true;
-      setSummary(buildDevMockSummary(mockSessionCount));
-      setInitialLoadFailed(false);
-      if (isPopoverVisible.current && !didResizeForCurrentOpen.current) {
-        requestPopoverResize();
-      }
-      return;
-    }
-    invoke<AppSummary>("get_app_summary")
+    const requestId = latestSummaryRequestId.current + 1;
+    latestSummaryRequestId.current = requestId;
+    loadSummary()
       .then((nextSummary) => {
+        if (requestId !== latestSummaryRequestId.current) {
+          return;
+        }
         hasLoadedSummary.current = true;
         setSummary(nextSummary);
         setInitialLoadFailed(false);
-        if (isPopoverVisible.current && !didResizeForCurrentOpen.current) {
+        if (isPopoverVisible.current) {
           requestPopoverResize();
         }
       })
       .catch(() => {
+        if (requestId !== latestSummaryRequestId.current) {
+          return;
+        }
         if (!hasLoadedSummary.current) {
           setInitialLoadFailed(true);
         }
@@ -501,18 +553,36 @@ export function App() {
         hookRefreshTimer.current = null;
       }
     };
-    const unlisten = listen<boolean>("harness-bar://popover-visibility", (event) => {
+
+    const handlePopoverShown = () => {
       clearRefreshTimer();
       clearHookRefreshTimer();
-      isPopoverVisible.current = event.payload;
+      isPopoverVisible.current = true;
+      didResizeForCurrentOpen.current = false;
+      lastRequestedPopoverHeight.current = null;
+      requestPopoverResize();
+      refreshSummary();
+      refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
+    };
+
+    const handlePopoverHidden = () => {
+      clearRefreshTimer();
+      clearHookRefreshTimer();
+      isPopoverVisible.current = false;
+      hideOverflowOverlay();
+    };
+
+    const handleWindowFocus = () => {
+      handlePopoverShown();
+    };
+
+    window.addEventListener("focus", handleWindowFocus);
+
+    const unlisten = listen<boolean>("harness-bar://popover-visibility", (event) => {
       if (event.payload) {
-        didResizeForCurrentOpen.current = false;
-        lastRequestedPopoverHeight.current = null;
-        requestPopoverResize();
-        refreshSummary();
-        refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
+        handlePopoverShown();
       } else {
-        hideOverflowOverlay();
+        handlePopoverHidden();
       }
     });
     const unlistenSummaryUpdated = listen("harness-bar://summary-updated", () => {
@@ -525,6 +595,7 @@ export function App() {
     return () => {
       clearRefreshTimer();
       clearHookRefreshTimer();
+      window.removeEventListener("focus", handleWindowFocus);
       void unlisten.then((dispose) => dispose());
       void unlistenSummaryUpdated.then((dispose) => dispose());
     };
@@ -577,7 +648,7 @@ export function App() {
     frameId = requestAnimationFrame(() => {
       frameId = requestAnimationFrame(() => {
         frameId = null;
-        const height = Math.ceil(popover.scrollHeight);
+        const height = Math.ceil(popover.scrollHeight + verticalBoxChrome(popover));
         const clampedHeight = Math.max(
           MIN_POPOVER_HEIGHT,
           Math.min(MAX_POPOVER_HEIGHT, height),
@@ -756,7 +827,7 @@ export function App() {
             aria-label={`View remaining ${overflowSessionCount} sessions`}
             className="sectionFooter sessionOverflowTrigger"
             onClick={(event) => {
-              showOverflowOverlay("sessions", event.currentTarget);
+              showOverflowOverlay("sessions", event.currentTarget, overflowSessionCount);
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -794,7 +865,7 @@ export function App() {
             aria-label={`View remaining ${overflowActivityCount} activities`}
             className="sectionFooter sessionOverflowTrigger activityOverflowTrigger"
             onClick={(event) => {
-              showOverflowOverlay("activity", event.currentTarget);
+              showOverflowOverlay("activity", event.currentTarget, overflowActivityCount);
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
