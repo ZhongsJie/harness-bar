@@ -3,10 +3,66 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+DRY_RUN=0
+
+usage() {
+  cat <<'EOF'
+Install Harness Bar hooks for OpenAI Codex.
+
+Usage:
+  scripts/install-codex-hooks.sh [options]
+
+Options:
+  --codex-home PATH  Install into a specific Codex home directory.
+                     Defaults to $CODEX_HOME or ~/.codex.
+  --dry-run          Print the files that would be written, but do not modify them.
+  -h, --help         Show this help message.
+
+After installation, start a new Codex session and run /hooks to review and trust
+the Harness Bar command hooks.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --codex-home)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        printf "error: --codex-home requires a path\n" >&2
+        exit 2
+      fi
+      CODEX_HOME="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf "error: unknown option: %s\n\n" "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
 HOOK_DIR="$CODEX_HOME/hooks"
 HOOK_PATH="$HOOK_DIR/harness-bar-codex-hook"
 ENRICH_PATH="$HOOK_DIR/enrich-codex-hook.py"
 CONFIG_PATH="$CODEX_HOME/hooks.json"
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  printf "Harness Bar Codex hook install dry run:\n"
+  printf "  Codex home: %s\n" "$CODEX_HOME"
+  printf "  Hook command: %s\n" "$HOOK_PATH"
+  printf "  Enrichment helper: %s\n" "$ENRICH_PATH"
+  printf "  Config: %s\n" "$CONFIG_PATH"
+  printf "  Events: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop\n"
+  exit 0
+fi
 
 mkdir -p "$HOOK_DIR"
 install -m 755 "$ROOT_DIR/scripts/harness-bar-codex-hook" "$HOOK_PATH"
