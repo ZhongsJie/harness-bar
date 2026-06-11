@@ -1,4 +1,5 @@
 use crate::codex_tokens::{parse_codex_transcript_tokens, CodexTranscriptTokenUsage};
+use crate::macos_notifications::NotificationSystemStatus;
 use crate::models::{CodexHookEventType, UsageSource};
 use crate::providers::codex::parse_codex_status_snapshot;
 use crate::providers::codex_usage::{fetch_codex_cli_usage, CodexCliUsageSnapshot};
@@ -9,10 +10,13 @@ use chrono::{
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::{AppHandle, LogicalSize, Manager, Size, State, Wry};
+use tokio::sync::Mutex;
 
 const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
 const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
+const CLI_USAGE_CACHE_TTL_SECONDS: i64 = 10 * 60;
 const POPOVER_WIDTH: f64 = 400.0;
 const MIN_POPOVER_HEIGHT: f64 = 320.0;
 const MAX_POPOVER_HEIGHT: f64 = 1100.0;
@@ -88,23 +92,131 @@ pub struct AppSummaryView {
     pub session_summaries: Vec<SessionSummaryView>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationPreferencesView {
+    pub enabled: bool,
+    pub system_status: NotificationSystemStatus,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub storage: Storage,
+    cli_usage_cache: Arc<Mutex<Option<CachedCodexCliUsage>>>,
+}
+
+#[derive(Clone)]
+struct CachedCodexCliUsage {
+    fetched_at: DateTime<Utc>,
+    snapshot: CodexCliUsageSnapshot,
+}
+
+impl AppState {
+    pub fn new(storage: Storage) -> Self {
+        Self {
+            storage,
+            cli_usage_cache: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub async fn remember_cli_usage(
+        &self,
+        fetched_at: DateTime<Utc>,
+        snapshot: CodexCliUsageSnapshot,
+    ) {
+        *self.cli_usage_cache.lock().await = Some(CachedCodexCliUsage {
+            fetched_at,
+            snapshot,
+        });
+    }
+
+    pub async fn cached_cli_usage(&self, now: DateTime<Utc>) -> Option<CodexCliUsageSnapshot> {
+        let cache = self.cli_usage_cache.lock().await;
+        let cached = cache.as_ref()?;
+        if now - cached.fetched_at > Duration::seconds(CLI_USAGE_CACHE_TTL_SECONDS) {
+            return None;
+        }
+        Some(cached.snapshot.clone())
+    }
+
+    async fn cli_usage_with_cache(&self, now: DateTime<Utc>) -> Option<CodexCliUsageSnapshot> {
+        match fetch_codex_cli_usage().await {
+            Ok(snapshot) => {
+                self.remember_cli_usage(now, snapshot.clone()).await;
+                Some(snapshot)
+            }
+            Err(_) => self.cached_cli_usage(now).await,
+        }
+    }
 }
 
 #[tauri::command]
 pub async fn get_app_summary(state: State<'_, AppState>) -> Result<AppSummaryView, String> {
-    let cli_usage = fetch_codex_cli_usage().await.ok();
+    let now = Utc::now();
+    let cli_usage = state.cli_usage_with_cache(now).await;
     Ok(
-        build_app_summary_from_storage_and_cli_usage(
-            &state.storage,
-            Utc::now(),
-            cli_usage.as_ref(),
-        )
-        .await
-        .unwrap_or_else(|_| fallback_app_summary()),
+        build_app_summary_from_storage_and_cli_usage(&state.storage, now, cli_usage.as_ref())
+            .await
+            .unwrap_or_else(|_| fallback_app_summary()),
     )
+}
+
+pub async fn notification_preferences_from_storage(
+    storage: &Storage,
+) -> anyhow::Result<NotificationPreferencesView> {
+    let mut enabled = storage.notification_preference_enabled().await?;
+    let system_status = crate::macos_notifications::system_status();
+    if enabled && !crate::macos_notifications::system_status_is_usable(&system_status) {
+        storage.set_notification_preference_enabled(false).await?;
+        enabled = false;
+    }
+    Ok(NotificationPreferencesView {
+        enabled,
+        system_status,
+    })
+}
+
+pub async fn set_notifications_enabled_in_storage(
+    storage: &Storage,
+    enabled: bool,
+) -> anyhow::Result<NotificationPreferencesView> {
+    if !enabled {
+        storage.set_notification_preference_enabled(false).await?;
+        return notification_preferences_from_storage(storage).await;
+    }
+
+    let initial_status = crate::macos_notifications::system_status();
+    let permitted = crate::macos_notifications::system_status_is_usable(&initial_status)
+        || crate::macos_notifications::request_authorization();
+    let final_status = crate::macos_notifications::system_status();
+    let final_enabled =
+        permitted && crate::macos_notifications::system_status_is_usable(&final_status);
+    storage
+        .set_notification_preference_enabled(final_enabled)
+        .await?;
+    Ok(NotificationPreferencesView {
+        enabled: final_enabled,
+        system_status: final_status,
+    })
+}
+
+#[tauri::command]
+pub async fn get_notification_preferences(
+    state: State<'_, AppState>,
+) -> Result<NotificationPreferencesView, String> {
+    notification_preferences_from_storage(&state.storage)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_notifications_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<NotificationPreferencesView, String> {
+    set_notifications_enabled_in_storage(&state.storage, enabled)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

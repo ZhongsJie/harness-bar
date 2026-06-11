@@ -1,7 +1,7 @@
 use chrono::{FixedOffset, TimeZone, Utc};
 use harness_bar::commands::{
     build_app_summary_from_storage, build_app_summary_from_storage_and_cli_usage,
-    build_app_summary_from_storage_with_timezone,
+    build_app_summary_from_storage_with_timezone, AppState,
 };
 use harness_bar::providers::codex::parse_codex_hook_event;
 use harness_bar::providers::codex_usage::{
@@ -360,6 +360,70 @@ async fn cli_rpc_usage_overrides_empty_local_usage() {
 }
 
 #[tokio::test]
+async fn app_state_reuses_recent_cli_usage_cache() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let state = AppState::new(storage);
+    let fetched_at = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let cli_usage = CodexCliUsageSnapshot {
+        primary: Some(CodexRateLimitWindow {
+            used_percent: 12.0,
+            window_duration_mins: Some(300),
+            resets_at: Some(1_766_948_068),
+        }),
+        secondary: Some(CodexRateLimitWindow {
+            used_percent: 43.0,
+            window_duration_mins: Some(10_080),
+            resets_at: Some(1_767_407_914),
+        }),
+        credits: None,
+        plan_type: Some("plus".to_owned()),
+        account_email: None,
+        account_plan_type: None,
+    };
+
+    state
+        .remember_cli_usage(fetched_at, cli_usage.clone())
+        .await;
+
+    let cached = state
+        .cached_cli_usage(fetched_at + chrono::Duration::minutes(9))
+        .await
+        .expect("recent cache is available");
+    assert_eq!(cached, cli_usage);
+
+    let expired = state
+        .cached_cli_usage(fetched_at + chrono::Duration::minutes(11))
+        .await;
+    assert!(expired.is_none());
+}
+
+#[tokio::test]
+async fn notification_preferences_default_to_disabled() {
+    let storage = Storage::in_memory().await.unwrap();
+    let view = harness_bar::commands::notification_preferences_from_storage(&storage)
+        .await
+        .unwrap();
+
+    assert!(!view.enabled);
+}
+
+#[tokio::test]
+async fn disabling_notifications_persists_off() {
+    let storage = Storage::in_memory().await.unwrap();
+    storage
+        .set_notification_preference_enabled(true)
+        .await
+        .unwrap();
+
+    let view = harness_bar::commands::set_notifications_enabled_in_storage(&storage, false)
+        .await
+        .unwrap();
+
+    assert!(!view.enabled);
+    assert!(!storage.notification_preference_enabled().await.unwrap());
+}
+
+#[tokio::test]
 async fn recent_activity_returns_multiple_events_with_short_session_labels() {
     let storage = Storage::in_memory().await.expect("storage opens");
     for index in 0..6 {
@@ -482,10 +546,7 @@ async fn session_summaries_include_only_recent_unclosed_sessions() {
         .iter()
         .find(|session| session.session_id == "recent-active")
         .expect("recent active session is summarized");
-    assert_eq!(
-        recent_active.latest_event_at,
-        "2026-05-29T08:50:00+00:00"
-    );
+    assert_eq!(recent_active.latest_event_at, "2026-05-29T08:50:00+00:00");
     assert!(summary
         .session_summaries
         .iter()

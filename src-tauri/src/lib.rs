@@ -40,7 +40,7 @@ pub fn run() {
                     eprintln!("Codex hook server stopped: {error}");
                 }
             });
-            app.manage(commands::AppState { storage });
+            app.manage(commands::AppState::new(storage));
             macos_notifications::init(app.handle().clone(), notification_storage);
             menubar::configure(app)?;
             Ok(())
@@ -51,12 +51,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_summary,
+            commands::get_notification_preferences,
             commands::hide_popover,
             commands::hide_overflow_overlay,
             commands::quit_harness_bar,
             commands::resize_popover_height,
             commands::show_overflow_overlay,
-            commands::activate_agent_session
+            commands::activate_agent_session,
+            commands::set_notifications_enabled
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Harness Bar");
