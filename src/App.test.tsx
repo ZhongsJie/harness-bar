@@ -40,7 +40,7 @@ const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpda
     summaryResponse,
     visibilityHandlers,
     summaryUpdatedHandlers,
-    invokeMock: vi.fn(async (_command?: string, _args?: unknown) => summaryResponse),
+    invokeMock: vi.fn<(_command?: string, _args?: unknown) => Promise<unknown>>(async () => summaryResponse),
     listenMock: vi.fn(async (event: string, handler: (event: { payload: boolean }) => void) => {
       if (event === "harness-bar://popover-visibility") {
         visibilityHandlers.push(handler);
