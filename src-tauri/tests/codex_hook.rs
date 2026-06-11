@@ -3,7 +3,7 @@ use harness_bar::hook_server::{
 };
 use harness_bar::models::CodexHookEventType;
 use harness_bar::notifications::{
-    intervention_from_event, system_notification_from_event, NotificationAction,
+    intervention_from_event, system_notification_from_event, NotificationAction, SystemNotification,
 };
 use harness_bar::providers::codex::parse_codex_hook_event;
 use harness_bar::storage::Storage;
@@ -265,6 +265,46 @@ async fn ingest_official_codex_user_prompt_as_task_started() {
 
     assert_eq!(event.event_type, CodexHookEventType::TaskStarted);
     assert_eq!(event.task_id.as_deref(), Some("turn-2"));
+}
+
+#[tokio::test]
+async fn notification_gate_defaults_to_skipped_when_preference_is_off() {
+    let storage = Storage::in_memory().await.unwrap();
+    let notification = SystemNotification {
+        title: "Codex finished".to_owned(),
+        body: "Done".to_owned(),
+        session_id: Some("session-1".to_owned()),
+        event_id: "event-1".to_owned(),
+        kind: "task_completed".to_owned(),
+    };
+
+    let result = harness_bar::hook_server::notification_gate_for_test(&storage, &notification)
+        .await
+        .unwrap();
+
+    assert_eq!(result, "disabled");
+}
+
+#[tokio::test]
+async fn notification_gate_allows_when_preference_is_on() {
+    let storage = Storage::in_memory().await.unwrap();
+    storage
+        .set_notification_preference_enabled(true)
+        .await
+        .unwrap();
+    let notification = SystemNotification {
+        title: "Codex finished".to_owned(),
+        body: "Done".to_owned(),
+        session_id: Some("session-1".to_owned()),
+        event_id: "event-1".to_owned(),
+        kind: "task_completed".to_owned(),
+    };
+
+    let result = harness_bar::hook_server::notification_gate_for_test(&storage, &notification)
+        .await
+        .unwrap();
+
+    assert_eq!(result, "enabled");
 }
 
 #[tokio::test]

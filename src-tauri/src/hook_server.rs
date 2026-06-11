@@ -8,6 +8,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use tauri::{AppHandle, Emitter, Wry};
@@ -24,7 +25,34 @@ pub struct HookServerState {
 pub fn router(state: HookServerState) -> Router {
     Router::new()
         .route("/hooks/:provider", post(receive_provider_hook))
+        .route("/debug/notification", post(debug_notification))
         .with_state(state)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DebugNotificationRequest {
+    title: Option<String>,
+    body: Option<String>,
+    session_id: Option<String>,
+    event_id: Option<String>,
+    kind: Option<String>,
+    force: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotificationGate {
+    Disabled,
+    Enabled,
+}
+
+impl NotificationGate {
+    fn as_str(self) -> &'static str {
+        match self {
+            NotificationGate::Disabled => "disabled",
+            NotificationGate::Enabled => "enabled",
+        }
+    }
 }
 
 pub async fn ingest_codex_hook(
@@ -62,8 +90,97 @@ async fn receive_provider_hook(
     if let Some(app_handle) = state.app_handle.as_ref() {
         let _ = app_handle.emit(SUMMARY_UPDATED_EVENT, ());
     }
-    notify_event_if_needed(state.app_handle.as_ref(), &event);
+    notify_event_if_needed(state.app_handle.as_ref(), &state.storage, &event).await;
     Ok(Json(json!({ "ok": true, "event_id": event.event_id })))
+}
+
+async fn debug_notification(
+    State(state): State<HookServerState>,
+    Json(payload): Json<DebugNotificationRequest>,
+) -> Json<Value> {
+    let system_status_before = crate::macos_notifications::system_status();
+    let notification = crate::notifications::SystemNotification {
+        title: payload
+            .title
+            .unwrap_or_else(|| "Harness Bar notification test".to_owned()),
+        body: payload.body.unwrap_or_else(|| {
+            "If this appears, macOS accepted a notification from Harness Bar.".to_owned()
+        }),
+        session_id: payload.session_id,
+        event_id: payload.event_id.unwrap_or_else(|| {
+            format!(
+                "debug-notification-{}",
+                chrono::Utc::now().timestamp_millis()
+            )
+        }),
+        kind: payload.kind.unwrap_or_else(|| "debug".to_owned()),
+    };
+
+    let delivery_status = if state.app_handle.is_none() {
+        eprintln!("[harness-bar] debug notification skipped: no app_handle");
+        "no_app_handle"
+    } else if payload.force != Some(true)
+        && !state
+            .storage
+            .notification_preference_enabled()
+            .await
+            .unwrap_or(false)
+    {
+        eprintln!("[harness-bar] debug notification skipped: notifications disabled");
+        "disabled_by_preference"
+    } else {
+        match crate::macos_notifications::show(&notification) {
+            crate::macos_notifications::NotificationDeliveryStatus::Queued => {
+                eprintln!("[harness-bar] debug notification queued ok");
+                "queued"
+            }
+            crate::macos_notifications::NotificationDeliveryStatus::NotAppBundle => {
+                eprintln!(
+                    "[harness-bar] debug notification skipped: current process is not an app bundle"
+                );
+                "skipped_not_app_bundle"
+            }
+            crate::macos_notifications::NotificationDeliveryStatus::PermissionNotGranted => {
+                eprintln!("[harness-bar] debug notification skipped: permission not granted");
+                "permission_not_granted"
+            }
+            crate::macos_notifications::NotificationDeliveryStatus::SettingsUnavailable => {
+                eprintln!("[harness-bar] debug notification skipped: settings unavailable");
+                "settings_unavailable"
+            }
+            crate::macos_notifications::NotificationDeliveryStatus::Unsupported => {
+                eprintln!("[harness-bar] debug notification skipped: unsupported platform");
+                "unsupported"
+            }
+        }
+    };
+    if payload.force == Some(true)
+        && matches!(
+            delivery_status,
+            "permission_not_granted"
+                | "settings_unavailable"
+                | "unsupported"
+                | "skipped_not_app_bundle"
+        )
+    {
+        let _ = state
+            .storage
+            .set_notification_preference_enabled(false)
+            .await;
+    }
+    let system_status_after = crate::macos_notifications::system_status();
+
+    Json(json!({
+        "ok": delivery_status == "queued",
+        "deliveryStatus": delivery_status,
+        "eventId": notification.event_id,
+        "authorizationStatus": system_status_after.authorization_status,
+        "alertSetting": system_status_after.alert_setting,
+        "notificationCenterSetting": system_status_after.notification_center_setting,
+        "initialAuthorizationStatus": system_status_before.authorization_status,
+        "initialAlertSetting": system_status_before.alert_setting,
+        "initialNotificationCenterSetting": system_status_before.notification_center_setting,
+    }))
 }
 
 pub async fn serve_hooks(
@@ -99,8 +216,9 @@ pub fn default_hook_addr() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], DEFAULT_HOOK_PORT))
 }
 
-fn notify_event_if_needed(
+async fn notify_event_if_needed(
     app_handle: Option<&AppHandle<Wry>>,
+    storage: &Storage,
     event: &crate::models::CodexHookEvent,
 ) {
     if app_handle.is_none() {
@@ -115,6 +233,56 @@ fn notify_event_if_needed(
         return;
     };
 
-    crate::macos_notifications::show(&notification);
-    eprintln!("[harness-bar] notification sent ok");
+    match notification_gate(storage, &notification).await {
+        Ok(NotificationGate::Enabled) => {}
+        Ok(NotificationGate::Disabled) => {
+            eprintln!("[harness-bar] notification skipped: notifications disabled");
+            return;
+        }
+        Err(error) => {
+            eprintln!("[harness-bar] notification skipped: preference read failed: {error}");
+            return;
+        }
+    }
+
+    match crate::macos_notifications::show(&notification) {
+        crate::macos_notifications::NotificationDeliveryStatus::Queued => {
+            eprintln!("[harness-bar] notification queued ok")
+        }
+        crate::macos_notifications::NotificationDeliveryStatus::NotAppBundle => {
+            eprintln!("[harness-bar] notification skipped: current process is not an app bundle");
+            let _ = storage.set_notification_preference_enabled(false).await;
+        }
+        crate::macos_notifications::NotificationDeliveryStatus::PermissionNotGranted => {
+            eprintln!("[harness-bar] notification skipped: permission not granted");
+            let _ = storage.set_notification_preference_enabled(false).await;
+        }
+        crate::macos_notifications::NotificationDeliveryStatus::SettingsUnavailable => {
+            eprintln!("[harness-bar] notification skipped: settings unavailable");
+            let _ = storage.set_notification_preference_enabled(false).await;
+        }
+        crate::macos_notifications::NotificationDeliveryStatus::Unsupported => {
+            eprintln!("[harness-bar] notification skipped: unsupported platform");
+            let _ = storage.set_notification_preference_enabled(false).await;
+        }
+    }
+}
+
+async fn notification_gate(
+    storage: &Storage,
+    _notification: &crate::notifications::SystemNotification,
+) -> anyhow::Result<NotificationGate> {
+    if storage.notification_preference_enabled().await? {
+        Ok(NotificationGate::Enabled)
+    } else {
+        Ok(NotificationGate::Disabled)
+    }
+}
+
+#[doc(hidden)]
+pub async fn notification_gate_for_test(
+    storage: &Storage,
+    notification: &crate::notifications::SystemNotification,
+) -> anyhow::Result<&'static str> {
+    Ok(notification_gate(storage, notification).await?.as_str())
 }
