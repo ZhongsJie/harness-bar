@@ -128,6 +128,11 @@ impl Storage {
                 token_count INTEGER NOT NULL,
                 PRIMARY KEY (session_id, turn_id)
             );
+            CREATE TABLE IF NOT EXISTS app_preferences (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_codex_events_provider_time ON codex_events(provider_id, occurred_at);
             CREATE INDEX IF NOT EXISTS idx_codex_events_session ON codex_events(session_id);
             CREATE INDEX IF NOT EXISTS idx_codex_task_token_usages_session ON codex_task_token_usages(session_id, started_at);
@@ -517,6 +522,32 @@ impl Storage {
         .await?;
 
         rows.into_iter().map(row_to_task_token_record).collect()
+    }
+
+    pub async fn notification_preference_enabled(&self) -> Result<bool> {
+        let value =
+            sqlx::query("SELECT value FROM app_preferences WHERE key = 'notifications_enabled'")
+                .fetch_optional(&self.pool)
+                .await?
+                .and_then(|row| row.try_get::<String, _>("value").ok());
+        Ok(matches!(value.as_deref(), Some("true")))
+    }
+
+    pub async fn set_notification_preference_enabled(&self, enabled: bool) -> Result<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO app_preferences (key, value, updated_at)
+            VALUES ('notifications_enabled', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(if enabled { "true" } else { "false" })
+        .bind(Utc::now().to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     pub async fn latest_codex_status_snapshot(&self) -> Result<Option<StoredCodexEvent>> {

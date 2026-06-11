@@ -146,6 +146,30 @@ async fn upserts_codex_task_token_usage_by_session_and_turn() {
 }
 
 #[tokio::test]
+async fn notification_preference_defaults_to_off() {
+    let storage = Storage::in_memory().await.unwrap();
+
+    assert!(!storage.notification_preference_enabled().await.unwrap());
+}
+
+#[tokio::test]
+async fn notification_preference_can_be_enabled_and_disabled() {
+    let storage = Storage::in_memory().await.unwrap();
+
+    storage
+        .set_notification_preference_enabled(true)
+        .await
+        .unwrap();
+    assert!(storage.notification_preference_enabled().await.unwrap());
+
+    storage
+        .set_notification_preference_enabled(false)
+        .await
+        .unwrap();
+    assert!(!storage.notification_preference_enabled().await.unwrap());
+}
+
+#[tokio::test]
 async fn creates_session_from_first_observed_task_when_session_start_was_missed() {
     let storage = Storage::in_memory().await.expect("storage opens");
     let raw = serde_json::json!({
