@@ -237,6 +237,66 @@ test("renders plan model information and native-style application menu actions",
   expect(invokeMock).toHaveBeenCalledWith("quit_harness_bar");
 });
 
+test("settings renders notification toggle from backend preference", async () => {
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_notification_preferences") {
+      return {
+        enabled: true,
+        systemStatus: {
+          authorizationStatus: "authorized",
+          alertSetting: "enabled",
+          notificationCenterSetting: "enabled",
+        },
+      };
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings…" }));
+  const toggle = await screen.findByRole("switch", { name: "Notifications" });
+
+  expect(toggle).toBeChecked();
+  expect(invokeMock).toHaveBeenCalledWith("get_notification_preferences");
+});
+
+test("settings notification toggle returns off when enable is rejected", async () => {
+  invokeMock.mockImplementation(async (command?: string, args?: unknown) => {
+    if (command === "get_notification_preferences") {
+      return {
+        enabled: false,
+        systemStatus: {
+          authorizationStatus: "not_determined",
+          alertSetting: "not_supported",
+          notificationCenterSetting: "not_supported",
+        },
+      };
+    }
+    if (command === "set_notifications_enabled") {
+      expect(args).toEqual({ enabled: true });
+      return {
+        enabled: false,
+        systemStatus: {
+          authorizationStatus: "denied",
+          alertSetting: "disabled",
+          notificationCenterSetting: "disabled",
+        },
+      };
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings…" }));
+  const toggle = await screen.findByRole("switch", { name: "Notifications" });
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(screen.queryByText(/System Settings/i)).not.toBeInTheDocument();
+});
+
 test("refreshes immediately on show and every minute while visible", async () => {
   vi.useFakeTimers();
   render(<App />);

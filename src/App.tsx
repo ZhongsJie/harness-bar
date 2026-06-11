@@ -28,6 +28,17 @@ interface ActivationResult {
   message: string;
 }
 
+interface NotificationSystemStatus {
+  authorizationStatus: string;
+  alertSetting: string;
+  notificationCenterSetting: string;
+}
+
+interface NotificationPreferences {
+  enabled: boolean;
+  systemStatus: NotificationSystemStatus;
+}
+
 type OverlayKind = "sessions" | "activity";
 
 const providerOptions = [
@@ -480,6 +491,9 @@ export function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
+  const [notificationPreferences, setNotificationPreferences] =
+    useState<NotificationPreferences | null>(null);
+  const [isNotificationTogglePending, setIsNotificationTogglePending] = useState(false);
   const showOverflowOverlay = useCallback((
     kind: OverlayKind,
     anchor: HTMLElement | null,
@@ -499,6 +513,27 @@ export function App() {
       setActivationMessage(null);
     } else {
       setActivationMessage(result.message);
+    }
+  }, []);
+  const updateNotificationsEnabled = useCallback(async (enabled: boolean) => {
+    setIsNotificationTogglePending(true);
+    try {
+      const preferences = await invoke<NotificationPreferences>("set_notifications_enabled", {
+        enabled,
+      });
+      setNotificationPreferences(preferences);
+    } catch {
+      setNotificationPreferences((current) => ({
+        enabled: false,
+        systemStatus:
+          current?.systemStatus ?? {
+            authorizationStatus: "unknown",
+            alertSetting: "unknown",
+            notificationCenterSetting: "unknown",
+          },
+      }));
+    } finally {
+      setIsNotificationTogglePending(false);
     }
   }, []);
   const [summary, setSummary] = useState<AppSummary | null>(null);
@@ -627,6 +662,36 @@ export function App() {
       hideOverflowOverlay();
     }
   }, [isProviderModalOpen, isAboutOpen, isSettingsOpen, hideOverflowOverlay]);
+
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    let cancelled = false;
+
+    async function loadNotificationPreferences() {
+      try {
+        const preferences = await invoke<NotificationPreferences>("get_notification_preferences");
+        if (!cancelled) {
+          setNotificationPreferences(preferences);
+        }
+      } catch {
+        if (!cancelled) {
+          setNotificationPreferences({
+            enabled: false,
+            systemStatus: {
+              authorizationStatus: "unknown",
+              alertSetting: "unknown",
+              notificationCenterSetting: "unknown",
+            },
+          });
+        }
+      }
+    }
+
+    void loadNotificationPreferences();
+    return () => {
+      cancelled = true;
+    };
+  }, [isSettingsOpen]);
 
   useEffect(() => {
     if (isPopoverVisible.current) {
@@ -953,7 +1018,19 @@ export function App() {
               </div>
               <div>
                 <span>Notifications</span>
-                <strong>{provider.status === "waiting" ? "Waiting alerts on" : "Enabled"}</strong>
+                <button
+                  aria-checked={notificationPreferences?.enabled ?? false}
+                  aria-label="Notifications"
+                  className="switchControl"
+                  disabled={isNotificationTogglePending}
+                  onClick={() =>
+                    void updateNotificationsEnabled(!(notificationPreferences?.enabled ?? false))
+                  }
+                  role="switch"
+                  type="button"
+                >
+                  <span />
+                </button>
               </div>
             </div>
           </section>
