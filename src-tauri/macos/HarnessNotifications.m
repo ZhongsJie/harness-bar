@@ -20,32 +20,42 @@ static BOOL HarnessNotificationsRequestAuthorization(void) {
         return NO;
     }
 
+    NSLog(@"[harness-bar] notification authorization request started");
     __block BOOL granted = NO;
+    __block BOOL completed = NO;
     __block NSError *authorizationError = nil;
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    void (^requestBlock)(void) = ^{
-        [[UNUserNotificationCenter currentNotificationCenter]
-            requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-                          completionHandler:^(BOOL value, NSError *error) {
-                granted = value;
-                authorizationError = error;
-                dispatch_semaphore_signal(semaphore);
-            }];
-    };
-    if ([NSThread isMainThread]) {
-        requestBlock();
-    } else {
-        dispatch_async(dispatch_get_main_queue(), requestBlock);
-    }
+    [[UNUserNotificationCenter currentNotificationCenter]
+        requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                      completionHandler:^(BOOL value, NSError *error) {
+            granted = value;
+            authorizationError = error;
+            completed = YES;
+            dispatch_semaphore_signal(semaphore);
+        }];
     dispatch_time_t timeout = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC));
-    if (dispatch_semaphore_wait(semaphore, timeout) != 0) {
-        NSLog(@"[harness-bar] notification authorization request timed out");
-        return NO;
+    if ([NSThread isMainThread]) {
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10.0];
+        while (!completed && [deadline timeIntervalSinceNow] > 0) {
+            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+                                     beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        }
+        if (!completed) {
+            NSLog(@"[harness-bar] notification authorization request timed out");
+            return NO;
+        }
+    } else {
+        if (dispatch_semaphore_wait(semaphore, timeout) != 0) {
+            NSLog(@"[harness-bar] notification authorization request timed out");
+            return NO;
+        }
     }
     if (authorizationError != nil) {
         NSLog(@"[harness-bar] notification authorization error: %@", authorizationError);
     } else if (!granted) {
         NSLog(@"[harness-bar] notification authorization denied");
+    } else {
+        NSLog(@"[harness-bar] notification authorization granted");
     }
     return granted;
 }
@@ -82,7 +92,6 @@ void harness_notifications_init(HarnessNotificationClickCallback callback) {
         harnessNotificationDelegate = [HarnessNotificationDelegate new];
         UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
         center.delegate = harnessNotificationDelegate;
-        HarnessNotificationsRequestAuthorization();
     });
 }
 

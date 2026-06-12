@@ -186,11 +186,24 @@ pub async fn set_notifications_enabled_in_storage(
     }
 
     let initial_status = crate::macos_notifications::system_status();
-    let permitted = crate::macos_notifications::system_status_is_usable(&initial_status)
-        || crate::macos_notifications::request_authorization();
+    eprintln!(
+        "[harness-bar] notification enable requested: initial authorization={}, alert={}, notificationCenter={}",
+        initial_status.authorization_status,
+        initial_status.alert_setting,
+        initial_status.notification_center_setting
+    );
+    let permitted = crate::macos_notifications::request_authorization();
     let final_status = crate::macos_notifications::system_status();
     let final_enabled =
         permitted && crate::macos_notifications::system_status_is_usable(&final_status);
+    eprintln!(
+        "[harness-bar] notification enable resolved: permitted={}, enabled={}, final authorization={}, alert={}, notificationCenter={}",
+        permitted,
+        final_enabled,
+        final_status.authorization_status,
+        final_status.alert_setting,
+        final_status.notification_center_setting
+    );
     storage
         .set_notification_preference_enabled(final_enabled)
         .await?;
