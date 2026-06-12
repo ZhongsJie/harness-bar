@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
 
 typedef void (*HarnessNotificationClickCallback)(const char *);
@@ -25,14 +26,22 @@ static BOOL HarnessNotificationsRequestAuthorization(void) {
     __block BOOL completed = NO;
     __block NSError *authorizationError = nil;
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    [[UNUserNotificationCenter currentNotificationCenter]
-        requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-                      completionHandler:^(BOOL value, NSError *error) {
-            granted = value;
-            authorizationError = error;
-            completed = YES;
-            dispatch_semaphore_signal(semaphore);
-        }];
+    void (^requestBlock)(void) = ^{
+        [NSApp activateIgnoringOtherApps:YES];
+        [[UNUserNotificationCenter currentNotificationCenter]
+            requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                          completionHandler:^(BOOL value, NSError *error) {
+                granted = value;
+                authorizationError = error;
+                completed = YES;
+                dispatch_semaphore_signal(semaphore);
+            }];
+    };
+    if ([NSThread isMainThread]) {
+        requestBlock();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), requestBlock);
+    }
     dispatch_time_t timeout = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC));
     if ([NSThread isMainThread]) {
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10.0];
