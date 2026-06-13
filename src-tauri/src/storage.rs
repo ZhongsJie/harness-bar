@@ -630,6 +630,10 @@ impl SessionHostLocator {
         let jetbrains_ide = host
             .get("jetbrains_ide")
             .and_then(serde_json::Value::as_str);
+        let app_bundle_id = host
+            .get("app_bundle_id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty());
         let is_ghostty = term_program == Some("ghostty") || terminal_emulator == Some("ghostty");
         let (host_kind, host_app_bundle_id) = if is_ghostty {
             (
@@ -641,6 +645,8 @@ impl SessionHostLocator {
                 Some("goland".to_owned()),
                 Some("com.jetbrains.goland".to_owned()),
             )
+        } else if let Some(bundle_id) = app_bundle_id {
+            (Some("app".to_owned()), Some(bundle_id.to_owned()))
         } else {
             (Some("unknown".to_owned()), None)
         };

@@ -870,7 +870,6 @@ export function App() {
       >
         <div className="sectionTitle">
           <h2>Sessions</h2>
-          <span className="disclosureHint">›</span>
         </div>
         <div
           className={`sessionList ${liveSessionSummaries.length > 3 ? "scrollable" : ""}`}
@@ -918,7 +917,6 @@ export function App() {
       >
         <div className="sectionTitle">
           <h2>Recent activity</h2>
-          <span className="disclosureHint">›</span>
         </div>
         <div className="activityList" data-testid="activity-list">
           {visibleRecentActivity.map((item) => (

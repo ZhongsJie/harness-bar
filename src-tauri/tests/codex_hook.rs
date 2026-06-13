@@ -246,6 +246,35 @@ async fn session_host_locator_is_persisted_from_enriched_hook() {
 }
 
 #[tokio::test]
+async fn app_host_bundle_locator_is_persisted_from_enriched_hook() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    let raw = serde_json::json!({
+        "session_id": "session-trae",
+        "turn_id": "turn-trae",
+        "cwd": "/tmp/project",
+        "hook_event_name": "SessionStart",
+        "harness_bar_host": {
+            "term_program": "vscode",
+            "app_bundle_id": "com.trae.app",
+            "app_name": "Trae"
+        }
+    });
+
+    ingest_provider_hook(&storage, "codex", &raw)
+        .await
+        .expect("official hook ingests");
+
+    let session = storage
+        .get_codex_session("session-trae")
+        .await
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.host_kind.as_deref(), Some("app"));
+    assert_eq!(session.host_app_bundle_id.as_deref(), Some("com.trae.app"));
+    assert_eq!(session.terminal_id, None);
+}
+
+#[tokio::test]
 async fn ingest_official_codex_user_prompt_as_task_started() {
     let storage = Storage::in_memory().await.expect("storage opens");
     let raw = serde_json::json!({
@@ -329,9 +358,29 @@ async fn ingest_official_codex_stop_as_task_completed() {
     assert_eq!(event.event_type, CodexHookEventType::TaskCompleted);
     assert_eq!(event.session_id.as_deref(), Some("session-official"));
     let notification = system_notification_from_event(&event).expect("completion notification");
-    assert_eq!(notification.title, "Codex task completed");
+    assert_eq!(notification.title, "Codex finished");
+    assert!(notification.body.contains("guide the next step"));
     assert_eq!(notification.session_id.as_deref(), Some("session-official"));
     assert_eq!(notification.event_id, event.event_id);
+    assert_eq!(notification.kind, "task_completed");
+}
+
+#[test]
+fn legacy_task_completed_creates_system_notification() {
+    let raw = serde_json::json!({
+        "event_id": "evt-completed",
+        "event_type": "task.completed",
+        "occurred_at": "2026-05-28T09:00:00Z",
+        "session_id": "session-1"
+    });
+    let event = parse_codex_hook_event(&raw).expect("event parses");
+
+    let notification = system_notification_from_event(&event).expect("completion notification");
+
+    assert_eq!(notification.title, "Codex finished");
+    assert!(notification.body.contains("Click to open the session"));
+    assert_eq!(notification.session_id.as_deref(), Some("session-1"));
+    assert_eq!(notification.event_id, "evt-completed");
     assert_eq!(notification.kind, "task_completed");
 }
 

@@ -43,16 +43,10 @@ pub fn system_notification_from_event(event: &CodexHookEvent) -> Option<SystemNo
     }
 
     match event.event_type {
-        CodexHookEventType::TaskCompleted
-            if event
-                .payload
-                .get("hook_event_name")
-                .and_then(serde_json::Value::as_str)
-                == Some("Stop") =>
-        {
+        CodexHookEventType::TaskCompleted if is_response_completed_event(event) => {
             Some(SystemNotification {
-                title: "Codex task completed".to_owned(),
-                body: "Codex completed the current response".to_owned(),
+                title: "Codex finished".to_owned(),
+                body: "Codex completed the current response. Click to open the session and guide the next step.".to_owned(),
                 session_id: event.session_id.clone(),
                 event_id: event.event_id.clone(),
                 kind: "task_completed".to_owned(),
@@ -66,6 +60,18 @@ pub fn system_notification_from_event(event: &CodexHookEvent) -> Option<SystemNo
             kind: "task_failed".to_owned(),
         }),
         _ => None,
+    }
+}
+
+fn is_response_completed_event(event: &CodexHookEvent) -> bool {
+    match event
+        .payload
+        .get("hook_event_name")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("Stop") => true,
+        Some(_) => false,
+        None => true,
     }
 }
 

@@ -13,6 +13,7 @@ pub enum ActivationTarget {
     GhosttyTerminal(String),
     GhosttyApp,
     RunningGoLand,
+    ApplicationBundle(String),
     HarnessBar,
 }
 
@@ -50,7 +51,11 @@ pub fn activation_target(
             .map(|terminal_id| ActivationTarget::GhosttyTerminal(terminal_id.clone()))
             .unwrap_or(ActivationTarget::GhosttyApp),
         Some("goland") => ActivationTarget::RunningGoLand,
-        _ => ActivationTarget::HarnessBar,
+        _ => session
+            .host_app_bundle_id
+            .as_ref()
+            .map(|bundle_id| ActivationTarget::ApplicationBundle(bundle_id.clone()))
+            .unwrap_or(ActivationTarget::HarnessBar),
     }
 }
 
@@ -135,12 +140,28 @@ async fn activate_target(
                 }
             }
         }
+        ActivationTarget::ApplicationBundle(bundle_id) => {
+            if activate_application_by_bundle_id(&bundle_id).await {
+                ActivationResult {
+                    outcome: ActivationOutcome::FallbackOpenedApp,
+                    message: "Opened host app; exact terminal unknown.".to_owned(),
+                }
+            } else {
+                ActivationResult {
+                    outcome: ActivationOutcome::FallbackHarnessBar,
+                    message: "Host app is not available.".to_owned(),
+                }
+            }
+        }
         ActivationTarget::HarnessBar => ActivationResult {
             outcome: ActivationOutcome::FallbackHarnessBar,
             message: fallback_message(session, now),
         },
     };
-    if result.outcome != ActivationOutcome::OpenedTerminal {
+    if matches!(
+        result.outcome,
+        ActivationOutcome::FallbackHarnessBar | ActivationOutcome::Failed
+    ) {
         menubar::show_popover(app_handle, None);
     }
     result
@@ -184,6 +205,13 @@ end tell"#
 
 async fn activate_application(name: &str) -> bool {
     run_osascript(&format!(r#"tell application "{name}" to activate"#))
+        .await
+        .is_some()
+}
+
+async fn activate_application_by_bundle_id(bundle_id: &str) -> bool {
+    let escaped = bundle_id.replace('\\', "\\\\").replace('"', "\\\"");
+    run_osascript(&format!(r#"tell application id "{escaped}" to activate"#))
         .await
         .is_some()
 }

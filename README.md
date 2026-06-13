@@ -40,7 +40,9 @@ system-level surface for:
 - **Recent activity**: records current-week Codex hook events such as task
   started, task completed, permission waiting, compaction, and session start.
 - **Terminal activation**: attempts to return you to the originating terminal
-  session when a session row or notification is clicked.
+  session when a session row or notification is clicked. If the exact terminal
+  cannot be located, Harness Bar falls back to activating the host app when it
+  can identify one.
 - **Native notifications**: sends macOS notifications for intervention events,
   task failures, and official Codex `Stop` events.
 - **Development preview fallback**: the web preview can render mock data when it
@@ -302,6 +304,15 @@ make test-codex-hooks
 - Start a new Codex process after installing hooks.
 - Run `/hooks` in Codex and trust the Harness Bar hooks.
 - Check `${TMPDIR:-/tmp}/harness-bar-codex-hook.log`.
+
+### Session opens Harness Bar instead of the terminal
+
+- Exact terminal activation is currently supported for Ghostty.
+- JetBrains and app-hosted terminals fall back to opening the host application
+  when Harness Bar can identify it.
+- For Trae or other VS Code-like integrated terminals, restart Codex after
+  reinstalling hooks so the updated enrichment helper can capture host app
+  metadata.
 
 ### No notifications appear
 
