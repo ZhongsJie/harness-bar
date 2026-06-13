@@ -77,26 +77,34 @@ Run the app in development mode:
 make dev
 ```
 
-Build a release `.app` bundle:
+Build release `.app` and `.dmg` bundles:
 
 ```bash
 make release
 ```
 
-The release bundle is generated at:
+The release bundles are generated at:
 
 ```text
 target/release/bundle/macos/Harness Bar.app
+target/release/bundle/dmg/*.dmg
 ```
 
-`make release` also ad-hoc signs and verifies the app bundle with the stable
-bundle identifier `cn.atomage.harnessbar`. This is required for macOS to attach
-notification permissions to the app consistently during local release testing.
+`make release` also ad-hoc signs and verifies the generated app bundle with the
+stable bundle identifier `cn.atomage.harnessbar`. This is required for macOS to
+attach notification permissions to the app consistently during local release
+testing.
 
 Open the release app:
 
 ```bash
 make open-release
+```
+
+Open the generated dmg:
+
+```bash
+make open-dmg
 ```
 
 ## Codex Hook Setup

@@ -51,10 +51,18 @@ make install-codex-hooks
 
 Then start a new Codex process and use `/hooks` in the Codex TUI to review and enable the Harness Bar command hooks. Harness Bar must be running while Codex sessions are active. The hook forwarder does not interrupt Codex when delivery fails, but writes diagnostics to `${TMPDIR:-/tmp}/harness-bar-codex-hook.log`. Historical sessions are not backfilled.
 
-Build the release app and install the current Codex hook forwarder:
+Build the release app, dmg installer, and install the current Codex hook
+forwarder:
 
 ```bash
 make release
+```
+
+The release artifacts are written to:
+
+```text
+target/release/bundle/macos/Harness Bar.app
+target/release/bundle/dmg/*.dmg
 ```
 
 Harness Bar binds its local hook endpoint during app startup. If another development or release instance already owns `127.0.0.1:17382`, the new instance exits instead of opening with stale session data.
