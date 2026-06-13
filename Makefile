@@ -44,6 +44,8 @@ build:
 
 release: install-codex-hooks
 	npm run tauri -- build
+	codesign --force --deep --sign - --identifier cn.atomage.harnessbar "$(TAURI_APP)"
+	codesign --verify --deep --strict --verbose=2 "$(TAURI_APP)"
 
 test: frontend-test rust-test test-codex-hooks
 

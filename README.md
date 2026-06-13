@@ -87,6 +87,10 @@ The release bundle is generated at:
 target/release/bundle/macos/Harness Bar.app
 ```
 
+`make release` also ad-hoc signs and verifies the app bundle with the stable
+bundle identifier `cn.atomage.harnessbar`. This is required for macOS to attach
+notification permissions to the app consistently during local release testing.
+
 Open the release app:
 
 ```bash
@@ -307,6 +311,9 @@ make test-codex-hooks
 - Check macOS notification permissions for Harness Bar.
 - Prefer testing notifications from the bundled `.app`; development runs may
   behave differently depending on how macOS sees the process bundle.
+- If logs show `UNErrorDomain Code=1`, macOS rejected notification access for
+  the current app identity. Rebuild with `make release`, quit old instances,
+  and launch the newly signed bundle.
 
 ### Hook server unavailable
 
