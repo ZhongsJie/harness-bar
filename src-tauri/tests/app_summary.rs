@@ -1,7 +1,8 @@
 use chrono::{FixedOffset, TimeZone, Utc};
 use harness_bar::commands::{
     build_app_summary_from_storage, build_app_summary_from_storage_and_cli_usage,
-    build_app_summary_from_storage_with_timezone, AppState,
+    build_app_summary_from_storage_with_timezone,
+    build_recent_activity_page_from_storage_with_timezone, AppState,
 };
 use harness_bar::providers::codex::parse_codex_hook_event;
 use harness_bar::providers::codex_usage::{
@@ -495,6 +496,111 @@ async fn recent_activity_keeps_all_current_week_events_and_prunes_older_events()
         .recent_activity
         .iter()
         .any(|activity| activity.id == "previous-week"));
+
+    let stored_events = storage
+        .list_codex_events("codex", 100)
+        .await
+        .expect("events load");
+    assert!(!stored_events
+        .iter()
+        .any(|event| event.event_id == "previous-week"));
+}
+
+#[tokio::test]
+async fn recent_activity_page_returns_current_week_slice_and_next_offset() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    record_event(
+        &storage,
+        serde_json::json!({
+            "event_id": "previous-week",
+            "event_type": "task.started",
+            "occurred_at": "2026-05-24T23:59:00Z",
+            "session_id": "previous-week",
+            "task_id": "previous-week-task"
+        }),
+    )
+    .await;
+    for index in 0..5 {
+        record_event(
+            &storage,
+            serde_json::json!({
+                "event_id": format!("current-week-{index:02}"),
+                "event_type": "task.started",
+                "occurred_at": format!("2026-05-25T08:{index:02}:00Z"),
+                "session_id": "current-week",
+                "task_id": format!("current-week-task-{index:02}")
+            }),
+        )
+        .await;
+    }
+    record_event(
+        &storage,
+        serde_json::json!({
+            "event_id": "status-snapshot",
+            "event_type": "status.snapshot",
+            "occurred_at": "2026-05-25T08:05:00Z",
+            "session_id": "current-week",
+            "payload": {"raw_text": "status"}
+        }),
+    )
+    .await;
+
+    let now = Utc.with_ymd_and_hms(2026, 5, 29, 9, 0, 0).unwrap();
+    let first_page = build_recent_activity_page_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(0).unwrap(),
+        0,
+        2,
+    )
+    .await
+    .expect("first page builds");
+    let second_page = build_recent_activity_page_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(0).unwrap(),
+        first_page.next_offset.expect("next page exists"),
+        2,
+    )
+    .await
+    .expect("second page builds");
+    let final_page = build_recent_activity_page_from_storage_with_timezone(
+        &storage,
+        now,
+        FixedOffset::east_opt(0).unwrap(),
+        second_page.next_offset.expect("final page exists"),
+        2,
+    )
+    .await
+    .expect("final page builds");
+
+    assert_eq!(
+        first_page
+            .items
+            .iter()
+            .map(|activity| activity.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["current-week-04", "current-week-03"]
+    );
+    assert_eq!(first_page.next_offset, Some(2));
+    assert_eq!(
+        second_page
+            .items
+            .iter()
+            .map(|activity| activity.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["current-week-02", "current-week-01"]
+    );
+    assert_eq!(second_page.next_offset, Some(4));
+    assert_eq!(
+        final_page
+            .items
+            .iter()
+            .map(|activity| activity.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["current-week-00"]
+    );
+    assert_eq!(final_page.next_offset, None);
 
     let stored_events = storage
         .list_codex_events("codex", 100)

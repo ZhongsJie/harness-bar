@@ -65,6 +65,21 @@ target/release/bundle/macos/Harness Bar.app
 target/release/bundle/dmg/*.dmg
 ```
 
+The DMG is created from the ad-hoc signed app bundle. If notification
+authorization fails only after installing from the DMG, rerun `make release` and
+verify the mounted DMG app with `codesign --verify --deep --strict`.
+
+For first-run QA from the DMG:
+
+1. Launch the DMG-installed `Harness Bar.app`.
+2. Click the menu bar icon.
+3. If the setup row appears, click **Set up Codex**.
+4. Confirm `~/.codex/hooks/harness-bar-codex-hook`,
+   `~/.codex/hooks/enrich-codex-hook.py`, and `~/.codex/hooks.json` exist.
+5. Accept the macOS notification prompt if it appears.
+6. Start a new Codex CLI session and run `/hooks` to trust the Harness Bar
+   command hooks.
+
 Harness Bar binds its local hook endpoint during app startup. If another development or release instance already owns `127.0.0.1:17382`, the new instance exits instead of opening with stale session data.
 
 ## Verification

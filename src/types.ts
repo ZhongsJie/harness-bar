@@ -42,6 +42,11 @@ export interface ActivityItem {
   sessionLabel: string | null;
 }
 
+export interface ActivityPage {
+  items: ActivityItem[];
+  nextOffset: number | null;
+}
+
 export interface SessionSummary {
   sessionId: string;
   workspace: string | null;

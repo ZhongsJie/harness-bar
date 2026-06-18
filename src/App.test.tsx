@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App, type AppSummary } from "./App";
 
-const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpdatedHandlers } = vi.hoisted(() => {
+const { invokeMock, listenMock, setupStatusResponse, summaryResponse, visibilityHandlers, summaryUpdatedHandlers } = vi.hoisted(() => {
   const summaryResponse: AppSummary = {
     provider: {
       id: "codex",
@@ -34,13 +34,29 @@ const { invokeMock, listenMock, summaryResponse, visibilityHandlers, summaryUpda
     recentActivity: [],
     sessionSummaries: [],
   };
+  const setupStatusResponse = {
+    codexHooksInstalled: true,
+    notifications: {
+      enabled: true,
+      systemStatus: {
+        authorizationStatus: "authorized",
+        alertSetting: "enabled",
+        notificationCenterSetting: "enabled",
+      },
+    },
+  };
+  const defaultInvoke = async (command?: string) => {
+    if (command === "get_setup_status") return setupStatusResponse;
+    return summaryResponse;
+  };
   const visibilityHandlers: Array<(event: { payload: boolean }) => void> = [];
   const summaryUpdatedHandlers: Array<(event: { payload: boolean }) => void> = [];
   return {
     summaryResponse,
+    setupStatusResponse,
     visibilityHandlers,
     summaryUpdatedHandlers,
-    invokeMock: vi.fn<(_command?: string, _args?: unknown) => Promise<unknown>>(async () => summaryResponse),
+    invokeMock: vi.fn<(_command?: string, _args?: unknown) => Promise<unknown>>(defaultInvoke),
     listenMock: vi.fn(async (event: string, handler: (event: { payload: boolean }) => void) => {
       if (event === "harness-bar://popover-visibility") {
         visibilityHandlers.push(handler);
@@ -74,7 +90,10 @@ afterEach(() => {
   visibilityHandlers.length = 0;
   summaryUpdatedHandlers.length = 0;
   invokeMock.mockReset();
-  invokeMock.mockResolvedValue(summaryResponse);
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_setup_status") return setupStatusResponse;
+    return summaryResponse;
+  });
   listenMock.mockClear();
   vi.useRealTimers();
 });
@@ -83,22 +102,27 @@ function commandCallCount(command: string): number {
   return invokeMock.mock.calls.filter(([calledCommand]) => calledCommand === command).length;
 }
 
-test("shows loading state instead of mock usage before the first summary arrives", () => {
+test("renders the main popover shell before the first summary arrives", () => {
   invokeMock.mockImplementationOnce(() => new Promise(() => {}));
 
   render(<App />);
 
-  expect(screen.getByText("Loading usage...")).toBeInTheDocument();
-  expect(screen.queryByText("68%")).not.toBeInTheDocument();
+  expect(screen.getByText("Codex")).toBeInTheDocument();
+  expect(screen.getByText("Codex active")).toBeInTheDocument();
+  expect(screen.getByText("-- tokens")).toBeInTheDocument();
+  expect(screen.getByText("No active sessions")).toBeInTheDocument();
+  expect(screen.queryByText("Loading usage...")).not.toBeInTheDocument();
 });
 
-test("shows load error when the first summary request fails", async () => {
+test("keeps the main popover shell when the first summary request fails", async () => {
   invokeMock.mockRejectedValueOnce(new Error("offline"));
 
   render(<App />);
 
-  expect(await screen.findByText("Unable to load usage")).toBeInTheDocument();
+  expect(await screen.findByText("Codex active")).toBeInTheDocument();
+  expect(screen.getByText("-- tokens")).toBeInTheDocument();
   expect(screen.queryByText("68%")).not.toBeInTheDocument();
+  expect(screen.queryByText("Unable to load usage")).not.toBeInTheDocument();
 });
 
 test("falls back to dev mock content when previewing without the Tauri runtime", async () => {
@@ -119,6 +143,53 @@ test("renders waiting badge from app summary command", async () => {
   expect(await screen.findByText("Waiting for input")).toBeInTheDocument();
   expect(screen.getByText("Codex")).toBeInTheDocument();
   expect(document.querySelector(".agentIcon img")).toBeInTheDocument();
+});
+
+test("offers one-click setup when Codex hooks or notifications are not ready", async () => {
+  invokeMock.mockImplementation(async (command?: string, args?: unknown) => {
+    if (command === "get_setup_status") {
+      return {
+        codexHooksInstalled: false,
+        notifications: {
+          enabled: false,
+          systemStatus: {
+            authorizationStatus: "not_determined",
+            alertSetting: "not_supported",
+            notificationCenterSetting: "not_supported",
+          },
+        },
+      };
+    }
+    if (command === "install_codex_hooks") {
+      return {
+        configPath: "/Users/test/.codex/hooks.json",
+        hookPath: "/Users/test/.codex/hooks/harness-bar-codex-hook",
+        enrichmentPath: "/Users/test/.codex/hooks/enrich-codex-hook.py",
+      };
+    }
+    if (command === "set_notifications_enabled") {
+      expect(args).toEqual({ enabled: true });
+      return {
+        enabled: true,
+        systemStatus: {
+          authorizationStatus: "authorized",
+          alertSetting: "enabled",
+          notificationCenterSetting: "enabled",
+        },
+      };
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Set up Codex" }));
+
+  await waitFor(() => {
+    expect(invokeMock).toHaveBeenCalledWith("install_codex_hooks");
+  });
+  expect(invokeMock).toHaveBeenCalledWith("set_notifications_enabled", { enabled: true });
+  expect(commandCallCount("get_setup_status")).toBeGreaterThanOrEqual(2);
 });
 
 test("uses remaining percent for quota progress bars", async () => {
@@ -201,15 +272,13 @@ test("renders weekly token activity as 24 hourly cells with sparse day labels", 
   expect(screen.queryByText("Sun")).not.toBeInTheDocument();
 });
 
-test("opens provider modal and shows codex configured", async () => {
+test("renders Codex-only header without agent switching controls", async () => {
   render(<App />);
 
-  fireEvent.click(await screen.findByLabelText("Add provider"));
-
-  expect(await screen.findByRole("dialog", { name: "Add provider" })).toBeInTheDocument();
-  expect(screen.getByText("AI coding agent by OpenAI")).toBeInTheDocument();
-  expect(screen.getByText("Configured")).toBeInTheDocument();
-  expect(screen.getAllByText("Coming soon").length).toBeGreaterThan(0);
+  expect(await screen.findByText("Codex")).toBeInTheDocument();
+  expect(screen.queryByText("‹")).not.toBeInTheDocument();
+  expect(screen.queryByText("›")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Add provider")).not.toBeInTheDocument();
 });
 
 test("renders plan model information and native-style application menu actions", async () => {
@@ -221,6 +290,7 @@ test("renders plan model information and native-style application menu actions",
   fireEvent.click(screen.getByRole("button", { name: "About Harness Bar" }));
   expect(await screen.findByRole("dialog", { name: "About Harness Bar" })).toBeInTheDocument();
   expect(screen.getByLabelText("Close about dialog").parentElement).toHaveClass("aboutHeader");
+  expect(screen.getByRole("heading", { name: "About Harness Bar" })).toBeInTheDocument();
   expect(screen.getByRole("dialog", { name: "About Harness Bar" }).querySelector(".aboutApp img")).toBeInTheDocument();
   expect(screen.getByText("Monitor Codex usage, sessions, and intervention alerts from the macOS menu bar.")).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Close about dialog"));
@@ -235,6 +305,44 @@ test("renders plan model information and native-style application menu actions",
 
   fireEvent.click(screen.getByRole("button", { name: "Quit Harness Bar ⌘Q" }));
   expect(invokeMock).toHaveBeenCalledWith("quit_harness_bar");
+});
+
+test("closes about and settings dialogs when clicking outside them", async () => {
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "About Harness Bar" }));
+  const aboutDialog = await screen.findByRole("dialog", { name: "About Harness Bar" });
+  fireEvent.click(aboutDialog);
+  expect(screen.getByRole("dialog", { name: "About Harness Bar" })).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("About modal backdrop"));
+  expect(screen.queryByRole("dialog", { name: "About Harness Bar" })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Settings…" }));
+  const settingsDialog = await screen.findByRole("dialog", { name: "Settings" });
+  fireEvent.click(settingsDialog);
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Settings modal backdrop"));
+  expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+});
+
+test("closes modal state when the popover is hidden by clicking outside the window", async () => {
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings…" }));
+  expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: false });
+  });
+
+  expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+
+  await act(async () => {
+    visibilityHandlers[0]({ payload: true });
+  });
+
+  expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
 });
 
 test("settings renders notification toggle from backend preference", async () => {
@@ -259,6 +367,97 @@ test("settings renders notification toggle from backend preference", async () =>
 
   expect(toggle).toBeChecked();
   expect(invokeMock).toHaveBeenCalledWith("get_notification_preferences");
+});
+
+test("settings shows configurable hook status without provider information", async () => {
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings…" }));
+
+  expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  expect(screen.getByText("Codex hooks")).toBeInTheDocument();
+  expect(screen.getByText("Capture Codex activity for usage and alerts.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Codex hooks installed")).toBeInTheDocument();
+  expect(screen.queryByText("Installed")).not.toBeInTheDocument();
+  expect(screen.queryByText("Not installed")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Uninstall Codex hooks" })).toBeInTheDocument();
+  expect(screen.getByText("Show intervention and completion alerts.")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Notifications" })).toBeInTheDocument();
+  expect(screen.queryByText("Provider")).not.toBeInTheDocument();
+});
+
+test("settings uninstalls codex hooks and refreshes setup status", async () => {
+  let hooksInstalled = true;
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_setup_status") {
+      return {
+        ...setupStatusResponse,
+        codexHooksInstalled: hooksInstalled,
+      };
+    }
+    if (command === "get_notification_preferences") {
+      return setupStatusResponse.notifications;
+    }
+    if (command === "uninstall_codex_hooks") {
+      hooksInstalled = false;
+      return {
+        configPath: "/Users/test/.codex/hooks.json",
+        hookPath: "/Users/test/.codex/hooks/harness-bar-codex-hook",
+        enrichmentPath: "/Users/test/.codex/hooks/enrich-codex-hook.py",
+      };
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings…" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Uninstall Codex hooks" }));
+  expect(invokeMock).not.toHaveBeenCalledWith("uninstall_codex_hooks");
+  expect(screen.getByRole("button", { name: "Confirm uninstall Codex hooks" })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Confirm uninstall Codex hooks" }));
+
+  await waitFor(() => {
+    expect(invokeMock).toHaveBeenCalledWith("uninstall_codex_hooks");
+  });
+  expect(await screen.findByLabelText("Codex hooks not installed")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Install Codex hooks" })).toBeInTheDocument();
+});
+
+test("settings installs codex hooks and refreshes setup status", async () => {
+  let hooksInstalled = false;
+  invokeMock.mockImplementation(async (command?: string) => {
+    if (command === "get_setup_status") {
+      return {
+        ...setupStatusResponse,
+        codexHooksInstalled: hooksInstalled,
+      };
+    }
+    if (command === "get_notification_preferences") {
+      return setupStatusResponse.notifications;
+    }
+    if (command === "install_codex_hooks") {
+      hooksInstalled = true;
+      return {
+        configPath: "/Users/test/.codex/hooks.json",
+        hookPath: "/Users/test/.codex/hooks/harness-bar-codex-hook",
+        enrichmentPath: "/Users/test/.codex/hooks/enrich-codex-hook.py",
+      };
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings…" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Install Codex hooks" }));
+
+  await waitFor(() => {
+    expect(invokeMock).toHaveBeenCalledWith("install_codex_hooks");
+  });
+  expect(await screen.findByLabelText("Codex hooks installed")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Uninstall Codex hooks" })).toBeInTheDocument();
 });
 
 test("settings notification toggle returns off when enable is rejected", async () => {
@@ -446,35 +645,18 @@ test("refreshes visible popover when a hook updates the summary", async () => {
   expect(commandCallCount("get_app_summary")).toBe(3);
 });
 
-test("includes popover border box chrome when resizing the visible popover", async () => {
+test("does not resize the popover after it becomes visible", async () => {
   render(<App />);
-
-  const popover = await screen.findByRole("main");
-  Object.defineProperty(popover, "scrollHeight", {
-    configurable: true,
-    value: 508,
-  });
-  const getComputedStyleSpy = vi
-    .spyOn(window, "getComputedStyle")
-    .mockReturnValue({
-      marginTop: "0px",
-      marginBottom: "0px",
-      borderTopWidth: "1px",
-      borderBottomWidth: "1px",
-    } as unknown as CSSStyleDeclaration);
 
   await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
   await act(async () => {
     visibilityHandlers[0]({ payload: true });
   });
 
-  await waitFor(() => {
-    expect(invokeMock).toHaveBeenCalledWith("resize_popover_height", { height: 510 });
-  });
-  getComputedStyleSpy.mockRestore();
+  expect(commandCallCount("resize_popover_height")).toBe(0);
 });
 
-test("resizes again after visible popover content replaces loading state", async () => {
+test("does not resize when initial summary content arrives after the popover is visible", async () => {
   let resolveSummary!: (summary: AppSummary) => void;
   const summaryPromise = new Promise<AppSummary>((resolve) => {
     resolveSummary = resolve;
@@ -485,19 +667,6 @@ test("resizes again after visible popover content replaces loading state", async
     }
     return summaryResponse;
   });
-  const scrollHeightSpy = vi
-    .spyOn(HTMLElement.prototype, "scrollHeight", "get")
-    .mockImplementation(function getScrollHeight(this: HTMLElement) {
-      return this.textContent?.includes("Loading usage") ? 120 : 960;
-    });
-  const getComputedStyleSpy = vi
-    .spyOn(window, "getComputedStyle")
-    .mockReturnValue({
-      marginTop: "0px",
-      marginBottom: "0px",
-      borderTopWidth: "1px",
-      borderBottomWidth: "1px",
-    } as unknown as CSSStyleDeclaration);
 
   render(<App />);
   await waitFor(() => expect(visibilityHandlers).toHaveLength(1));
@@ -505,20 +674,15 @@ test("resizes again after visible popover content replaces loading state", async
   await act(async () => {
     visibilityHandlers[0]({ payload: true });
   });
-  await waitFor(() => {
-    expect(invokeMock).toHaveBeenCalledWith("resize_popover_height", { height: 320 });
-  });
+  expect(commandCallCount("resize_popover_height")).toBe(0);
 
   await act(async () => {
     resolveSummary(summaryResponse);
     await summaryPromise;
   });
 
-  await waitFor(() => {
-    expect(invokeMock).toHaveBeenCalledWith("resize_popover_height", { height: 962 });
-  });
-  scrollHeightSpy.mockRestore();
-  getComputedStyleSpy.mockRestore();
+  expect(await screen.findByText("Waiting for input")).toBeInTheDocument();
+  expect(commandCallCount("resize_popover_height")).toBe(0);
 });
 
 test("opens recent activity overlay window by clicking the remaining row", async () => {
@@ -557,16 +721,19 @@ test("opens recent activity overlay window by clicking the remaining row", async
 
 test("renders recent activity in the overlay window route", async () => {
   window.history.pushState({}, "", "/?overlay=activity");
-  invokeMock.mockResolvedValueOnce({
-    ...summaryResponse,
-    recentActivity: [
-      { id: "a1", title: "Activity one", kind: "code", occurredLabel: "1m ago", sessionLabel: "019e6df4" },
-      { id: "a2", title: "Activity two", kind: "success", occurredLabel: "2m ago", sessionLabel: "019e6df4" },
-      { id: "a3", title: "Activity three", kind: "warning", occurredLabel: "3m ago", sessionLabel: "019e6df4" },
-      { id: "a4", title: "Activity four", kind: "review", occurredLabel: "4m ago", sessionLabel: "019e6df4" },
-      { id: "a5", title: "Activity five", kind: "code", occurredLabel: "5m ago", sessionLabel: "019e6df4" },
-      { id: "a6", title: "Activity six", kind: "success", occurredLabel: "6m ago", sessionLabel: null },
-    ],
+  invokeMock.mockImplementation(async (command?: string, args?: unknown) => {
+    if (command === "get_recent_activity_page") {
+      expect(args).toEqual({ offset: 3, limit: 20 });
+      return {
+        items: [
+          { id: "a4", title: "Activity four", kind: "review", occurredLabel: "4m ago", sessionLabel: "019e6df4" },
+          { id: "a5", title: "Activity five", kind: "code", occurredLabel: "5m ago", sessionLabel: "019e6df4" },
+          { id: "a6", title: "Activity six", kind: "success", occurredLabel: "6m ago", sessionLabel: null },
+        ],
+        nextOffset: null,
+      };
+    }
+    return summaryResponse;
   });
 
   render(<App />);
@@ -578,6 +745,56 @@ test("renders recent activity in the overlay window route", async () => {
   expect(overlay).toHaveTextContent("Activity six");
   expect(overlay).toHaveTextContent("global");
   expect(overlay).not.toHaveTextContent("Activity one");
+  expect(commandCallCount("get_app_summary")).toBe(0);
+  expect(commandCallCount("get_recent_activity_page")).toBe(1);
+});
+
+test("recent activity overlay loads the next page when scrolled near the bottom", async () => {
+  window.history.pushState({}, "", "/?overlay=activity");
+  let resolveSecondPage!: (page: unknown) => void;
+  const secondPage = new Promise((resolve) => {
+    resolveSecondPage = resolve;
+  });
+  invokeMock.mockImplementation(async (command?: string, args?: unknown) => {
+    if (command === "get_recent_activity_page") {
+      if ((args as { offset?: number }).offset === 3) {
+        return {
+          items: [
+            { id: "a4", title: "Activity four", kind: "review", occurredLabel: "4m ago", sessionLabel: "019e6df4" },
+            { id: "a5", title: "Activity five", kind: "code", occurredLabel: "5m ago", sessionLabel: "019e6df4" },
+          ],
+          nextOffset: 5,
+        };
+      }
+      expect(args).toEqual({ offset: 5, limit: 20 });
+      return secondPage;
+    }
+    return summaryResponse;
+  });
+
+  render(<App />);
+
+  const overlay = await screen.findByRole("main");
+  expect(overlay).toHaveTextContent("Activity four");
+  Object.defineProperty(overlay, "scrollTop", { configurable: true, value: 600 });
+  Object.defineProperty(overlay, "clientHeight", { configurable: true, value: 100 });
+  Object.defineProperty(overlay, "scrollHeight", { configurable: true, value: 650 });
+
+  fireEvent.scroll(overlay);
+
+  expect(await screen.findByText("Loading more activity")).toBeInTheDocument();
+  await act(async () => {
+    resolveSecondPage({
+      items: [
+        { id: "a6", title: "Activity six", kind: "success", occurredLabel: "6m ago", sessionLabel: null },
+      ],
+      nextOffset: null,
+    });
+    await secondPage;
+  });
+
+  expect(await screen.findByText("Activity six")).toBeInTheDocument();
+  expect(commandCallCount("get_recent_activity_page")).toBe(2);
 });
 
 test("shows waiting first and caps visible sessions at three rows", async () => {

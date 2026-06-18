@@ -2,19 +2,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
-  Bot,
+  Bell,
   CheckCircle2,
   Code2,
   FileText,
-  Plus,
   Power,
   Settings,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import appIconUrl from "./assets/app-icon.png";
+import { useCallback, useEffect, useRef, useState, type UIEvent } from "react";
 import codexIconUrl from "./assets/codex-official-icon.png";
-import type { ActivityItem, DailyUsage, ProviderSummary, SessionSummary } from "./types";
+import harnessLogoUrl from "./assets/harness-logo-transparent.png";
+import type { ActivityItem, ActivityPage, DailyUsage, ProviderSummary, SessionSummary } from "./types";
 
 export interface AppSummary {
   provider: ProviderSummary;
@@ -39,39 +38,18 @@ interface NotificationPreferences {
   systemStatus: NotificationSystemStatus;
 }
 
-type OverlayKind = "sessions" | "activity";
+interface SetupStatus {
+  codexHooksInstalled: boolean;
+  notifications: NotificationPreferences;
+}
 
-const providerOptions = [
-  {
-    name: "Codex",
-    description: "AI coding agent by OpenAI",
-    status: "Configured",
-    configured: true,
-  },
-  {
-    name: "Claude",
-    description: "Anthropic AI assistant",
-    status: "Coming soon",
-    configured: false,
-  },
-  {
-    name: "Gemini",
-    description: "Google AI assistant",
-    status: "Coming soon",
-    configured: false,
-  },
-  {
-    name: "OpenRouter",
-    description: "Access multiple models via OpenRouter",
-    status: "Coming soon",
-    configured: false,
-  },
-];
+type OverlayKind = "sessions" | "activity";
 
 const USAGE_REFRESH_INTERVAL_MS = 60_000;
 const HOOK_REFRESH_DEBOUNCE_MS = 250;
-const MIN_POPOVER_HEIGHT = 320;
-const MAX_POPOVER_HEIGHT = 1100;
+const ACTIVITY_PAGE_SIZE = 20;
+const ACTIVITY_OVERLAY_INITIAL_OFFSET = 3;
+const OVERLAY_SCROLL_THRESHOLD_PX = 48;
 const DEV_PREVIEW_SESSION_COUNT = 10;
 const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
   { day: "Mon", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
@@ -82,6 +60,36 @@ const EMPTY_WEEKLY_USAGE: DailyUsage[] = [
   { day: "Sat", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
   { day: "Sun", percent: 0, hourlyPercents: Array(24).fill(0), source: "estimated" },
 ];
+const EMPTY_APP_SUMMARY: AppSummary = {
+  provider: {
+    id: "codex",
+    name: "Codex",
+    status: "active",
+    usagePercent: null,
+    usageSource: "estimated",
+    resetLabel: "Reset unknown",
+    fiveHourResetAt: null,
+    fiveHourUsedSeconds: 0,
+    fiveHourLimitSeconds: 18_000,
+    fiveHourUsagePercent: 0,
+    weeklyUsagePercent: null,
+    weeklyResetAt: null,
+    weeklyUsedSeconds: 0,
+    currentSessionSeconds: 0,
+    sessionCountThisWeek: 0,
+    tasksThisWeek: 0,
+    tokenCountThisWeek: null,
+    activeSecondsThisWeek: 0,
+    interventionsThisWeek: 0,
+    averageTaskSeconds: 0,
+    planLabel: "Unknown",
+    modelLabel: "Unknown",
+    creditsLabel: "unknown",
+  },
+  weeklyUsage: EMPTY_WEEKLY_USAGE,
+  recentActivity: [],
+  sessionSummaries: [],
+};
 const HEATMAP_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const HEATMAP_DAY_LABELS = new Set(["Tue", "Thu", "Sat"]);
 
@@ -264,16 +272,6 @@ function heatmapHourlyPercents(day: DailyUsage): number[] {
   return HEATMAP_HOURS.map(() => day.percent);
 }
 
-function verticalBoxChrome(element: HTMLElement): number {
-  const style = window.getComputedStyle(element);
-  return (
-    (Number.parseFloat(style.marginTop) || 0) +
-    (Number.parseFloat(style.marginBottom) || 0) +
-    (Number.parseFloat(style.borderTopWidth) || 0) +
-    (Number.parseFloat(style.borderBottomWidth) || 0)
-  );
-}
-
 function QuotaTooltip({
   label,
   message,
@@ -396,10 +394,79 @@ function loadSummary(): Promise<AppSummary> {
   });
 }
 
+function loadRecentActivityPage(
+  offset: number,
+  limit: number = ACTIVITY_PAGE_SIZE,
+): Promise<ActivityPage> {
+  const mockSessionCount = devMockSessionCount();
+  if (mockSessionCount !== null || shouldUseDevPreviewMock()) {
+    const recentActivity = buildDevMockSummary(
+      mockSessionCount ?? DEV_PREVIEW_SESSION_COUNT,
+    ).recentActivity;
+    const items = recentActivity.slice(offset, offset + limit);
+    const nextOffset = offset + limit < recentActivity.length ? offset + limit : null;
+    return Promise.resolve({ items, nextOffset });
+  }
+  return invoke<ActivityPage>("get_recent_activity_page", { offset, limit }).catch((error) => {
+    if (isTauriUnavailableError(error)) {
+      const recentActivity = buildDevMockSummary(DEV_PREVIEW_SESSION_COUNT).recentActivity;
+      const items = recentActivity.slice(offset, offset + limit);
+      const nextOffset = offset + limit < recentActivity.length ? offset + limit : null;
+      return { items, nextOffset };
+    }
+    throw error;
+  });
+}
+
+function loadSetupStatus(): Promise<SetupStatus> {
+  if (shouldUseDevPreviewMock()) {
+    return Promise.resolve({
+      codexHooksInstalled: true,
+      notifications: {
+        enabled: true,
+        systemStatus: {
+          authorizationStatus: "authorized",
+          alertSetting: "enabled",
+          notificationCenterSetting: "enabled",
+        },
+      },
+    });
+  }
+  return invoke<SetupStatus>("get_setup_status");
+}
+
+function OverlayLoadingRows({
+  label,
+  count = 4,
+}: {
+  label: string;
+  count?: number;
+}) {
+  return (
+    <div className="overlayLoading" role="status">
+      <span>{label}</span>
+      {Array.from({ length: count }, (_, index) => (
+        <span className="overlaySkeletonRow" key={index}>
+          <span className="overlaySkeletonIcon" />
+          <span className="overlaySkeletonText" />
+          <span className="overlaySkeletonMeta" />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
   const [kind, setKind] = useState<OverlayKind>(initialKind);
   const [summary, setSummary] = useState<AppSummary | null>(null);
+  const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
+  const [activityNextOffset, setActivityNextOffset] = useState<number | null>(
+    initialKind === "activity" ? ACTIVITY_OVERLAY_INITIAL_OFFSET : null,
+  );
+  const [isActivityLoading, setIsActivityLoading] = useState(initialKind === "activity");
+  const [activityLoadError, setActivityLoadError] = useState<string | null>(null);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
+  const activityLoadOffset = useRef<number | null>(null);
   const activateSession = useCallback(async (sessionId: string) => {
     setActivationMessage(null);
     await invoke("hide_popover");
@@ -411,9 +478,36 @@ function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
     }
   }, []);
 
-  useEffect(() => {
-    void loadSummary().then(setSummary);
+  const loadActivityPage = useCallback(async (offset: number, reset = false) => {
+    if (activityLoadOffset.current === offset) return;
+    activityLoadOffset.current = offset;
+    setIsActivityLoading(true);
+    setActivityLoadError(null);
+    try {
+      const page = await loadRecentActivityPage(offset);
+      setActivityItems((currentItems) =>
+        reset ? page.items : [...currentItems, ...page.items],
+      );
+      setActivityNextOffset(page.nextOffset);
+    } catch {
+      setActivityLoadError("Unable to load recent activity");
+    } finally {
+      activityLoadOffset.current = null;
+      setIsActivityLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    if (kind !== "sessions" || summary !== null) return;
+    void loadSummary().then(setSummary);
+  }, [kind, summary]);
+
+  useEffect(() => {
+    if (kind !== "activity") return;
+    setActivityItems([]);
+    setActivityNextOffset(ACTIVITY_OVERLAY_INITIAL_OFFSET);
+    void loadActivityPage(ACTIVITY_OVERLAY_INITIAL_OFFSET, true);
+  }, [kind, loadActivityPage]);
 
   useEffect(() => {
     const updateKind = (event: Event) => {
@@ -436,10 +530,54 @@ function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
 
+  const handleActivityScroll = useCallback(
+    (event: UIEvent<HTMLElement>) => {
+      if (kind !== "activity" || isActivityLoading || activityNextOffset === null) return;
+      const target = event.currentTarget;
+      const remaining = target.scrollHeight - target.scrollTop - target.clientHeight;
+      if (remaining <= OVERLAY_SCROLL_THRESHOLD_PX) {
+        void loadActivityPage(activityNextOffset);
+      }
+    },
+    [activityNextOffset, isActivityLoading, kind, loadActivityPage],
+  );
+
+  if (kind === "activity") {
+    const isScrollable = activityItems.length > 10 || activityNextOffset !== null;
+    return (
+      <main
+        aria-busy={isActivityLoading}
+        className={`overlayWindow ${isScrollable ? "scrollable" : ""}`}
+        onScroll={handleActivityScroll}
+      >
+        {activityItems.map((item) => (
+          <ActivityRow item={item} key={item.id} />
+        ))}
+        {isActivityLoading && (
+          <OverlayLoadingRows
+            count={activityItems.length > 0 ? 2 : 5}
+            label={activityItems.length > 0 ? "Loading more activity" : "Loading activity"}
+          />
+        )}
+        {!isActivityLoading && activityItems.length === 0 && !activityLoadError && (
+          <p className="overlayEmpty">No recent activity this week</p>
+        )}
+        {activityLoadError && (
+          <p className="overlayError" role="status">
+            {activityLoadError}
+          </p>
+        )}
+        {!isActivityLoading && activityItems.length > 0 && activityNextOffset === null && (
+          <p className="overlayEnd">End of week activity</p>
+        )}
+      </main>
+    );
+  }
+
   if (summary === null) {
     return (
-      <main className="overlayWindow">
-        <p className="loadingMessage">Loading...</p>
+      <main aria-busy="true" className="overlayWindow">
+        <OverlayLoadingRows label="Loading sessions" />
       </main>
     );
   }
@@ -453,11 +591,7 @@ function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
       return sessionSortValue(right) - sessionSortValue(left);
     });
   const overflowSessionSummaries = liveSessionSummaries.slice(3);
-  const overflowRecentActivity = summary.recentActivity.slice(3);
-  const isScrollable =
-    kind === "sessions"
-      ? overflowSessionSummaries.length > 10
-      : overflowRecentActivity.length > 10;
+  const isScrollable = overflowSessionSummaries.length > 10;
 
   return (
     <main className={`overlayWindow ${isScrollable ? "scrollable" : ""}`}>
@@ -469,8 +603,6 @@ function OverflowOverlayApp({ initialKind }: { initialKind: OverlayKind }) {
             onActivate={(sessionId) => void activateSession(sessionId)}
           />
         ))}
-      {kind === "activity" &&
-        overflowRecentActivity.map((item) => <ActivityRow item={item} key={item.id} />)}
       {activationMessage && (
         <p className="activationNotice" role="status">
           {activationMessage}
@@ -486,13 +618,16 @@ export function App() {
     return <OverflowOverlayApp initialKind={overlayKind} />;
   }
 
-  const popoverRef = useRef<HTMLElement | null>(null);
-  const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activationMessage, setActivationMessage] = useState<string | null>(null);
   const [notificationPreferences, setNotificationPreferences] =
     useState<NotificationPreferences | null>(null);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
+  const [isSetupPending, setIsSetupPending] = useState(false);
+  const [isHookActionPending, setIsHookActionPending] = useState(false);
+  const [isHookUninstallConfirming, setIsHookUninstallConfirming] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [isNotificationTogglePending, setIsNotificationTogglePending] = useState(false);
   const showOverflowOverlay = useCallback((
     kind: OverlayKind,
@@ -536,19 +671,64 @@ export function App() {
       setIsNotificationTogglePending(false);
     }
   }, []);
-  const [summary, setSummary] = useState<AppSummary | null>(null);
-  const [initialLoadFailed, setInitialLoadFailed] = useState(false);
+  const refreshSetupStatus = useCallback(async () => {
+    try {
+      const status = await loadSetupStatus();
+      setSetupStatus(status);
+      setNotificationPreferences(status.notifications);
+    } catch {
+      setSetupStatus(null);
+    }
+  }, []);
+  const installHooksFromSettings = useCallback(async () => {
+    setIsHookActionPending(true);
+    setIsHookUninstallConfirming(false);
+    setSettingsError(null);
+    try {
+      await invoke("install_codex_hooks");
+      await refreshSetupStatus();
+    } catch {
+      setSettingsError("Unable to install Codex hooks");
+    } finally {
+      setIsHookActionPending(false);
+    }
+  }, [refreshSetupStatus]);
+  const uninstallHooksFromSettings = useCallback(async () => {
+    if (!isHookUninstallConfirming) {
+      setIsHookUninstallConfirming(true);
+      setSettingsError(null);
+      return;
+    }
+    setIsHookActionPending(true);
+    setSettingsError(null);
+    try {
+      await invoke("uninstall_codex_hooks");
+      await refreshSetupStatus();
+      setIsHookUninstallConfirming(false);
+    } catch {
+      setSettingsError("Unable to uninstall Codex hooks");
+    } finally {
+      setIsHookActionPending(false);
+    }
+  }, [isHookUninstallConfirming, refreshSetupStatus]);
+  const runQuickSetup = useCallback(async () => {
+    setIsSetupPending(true);
+    try {
+      await invoke("install_codex_hooks");
+      const notifications = await invoke<NotificationPreferences>("set_notifications_enabled", {
+        enabled: true,
+      });
+      setNotificationPreferences(notifications);
+      await refreshSetupStatus();
+    } finally {
+      setIsSetupPending(false);
+    }
+  }, [refreshSetupStatus]);
+  const [summary, setSummary] = useState<AppSummary>(EMPTY_APP_SUMMARY);
   const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const hookRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastRequestedPopoverHeight = useRef<number | null>(null);
-  const didResizeForCurrentOpen = useRef(false);
   const isPopoverVisible = useRef(false);
-  const hasLoadedSummary = useRef(false);
   const latestSummaryRequestId = useRef(0);
-  const [resizeRequestVersion, setResizeRequestVersion] = useState(0);
-  const requestPopoverResize = useCallback(() => {
-    setResizeRequestVersion((version) => version + 1);
-  }, []);
   const refreshSummary = useCallback(() => {
     const requestId = latestSummaryRequestId.current + 1;
     latestSummaryRequestId.current = requestId;
@@ -557,25 +737,18 @@ export function App() {
         if (requestId !== latestSummaryRequestId.current) {
           return;
         }
-        hasLoadedSummary.current = true;
         setSummary(nextSummary);
-        setInitialLoadFailed(false);
-        if (isPopoverVisible.current) {
-          requestPopoverResize();
-        }
       })
       .catch(() => {
         if (requestId !== latestSummaryRequestId.current) {
           return;
         }
-        if (!hasLoadedSummary.current) {
-          setInitialLoadFailed(true);
-        }
       });
-  }, [requestPopoverResize]);
+  }, []);
 
   useEffect(() => {
     refreshSummary();
+    void refreshSetupStatus();
     const clearRefreshTimer = () => {
       if (refreshTimer.current !== null) {
         clearInterval(refreshTimer.current);
@@ -593,9 +766,6 @@ export function App() {
       clearRefreshTimer();
       clearHookRefreshTimer();
       isPopoverVisible.current = true;
-      didResizeForCurrentOpen.current = false;
-      lastRequestedPopoverHeight.current = null;
-      requestPopoverResize();
       refreshSummary();
       refreshTimer.current = setInterval(refreshSummary, USAGE_REFRESH_INTERVAL_MS);
     };
@@ -605,6 +775,10 @@ export function App() {
       clearHookRefreshTimer();
       isPopoverVisible.current = false;
       hideOverflowOverlay();
+      setIsAboutOpen(false);
+      setIsSettingsOpen(false);
+      setIsHookUninstallConfirming(false);
+      setSettingsError(null);
     };
 
     const handleWindowFocus = () => {
@@ -634,7 +808,7 @@ export function App() {
       void unlisten.then((dispose) => dispose());
       void unlistenSummaryUpdated.then((dispose) => dispose());
     };
-  }, [refreshSummary, requestPopoverResize, hideOverflowOverlay]);
+  }, [refreshSummary, refreshSetupStatus, hideOverflowOverlay]);
 
   useEffect(() => {
     const openSettingsShortcut = (event: KeyboardEvent) => {
@@ -658,17 +832,19 @@ export function App() {
   }, [hideOverflowOverlay]);
 
   useEffect(() => {
-    if (isProviderModalOpen || isAboutOpen || isSettingsOpen) {
+    if (isAboutOpen || isSettingsOpen) {
       hideOverflowOverlay();
     }
-  }, [isProviderModalOpen, isAboutOpen, isSettingsOpen, hideOverflowOverlay]);
+  }, [isAboutOpen, isSettingsOpen, hideOverflowOverlay]);
 
   useEffect(() => {
     if (!isSettingsOpen) return;
     let cancelled = false;
+    setIsHookUninstallConfirming(false);
 
-    async function loadNotificationPreferences() {
+    async function loadSettingsState() {
       try {
+        await refreshSetupStatus();
         const preferences = await invoke<NotificationPreferences>("get_notification_preferences");
         if (!cancelled) {
           setNotificationPreferences(preferences);
@@ -687,64 +863,11 @@ export function App() {
       }
     }
 
-    void loadNotificationPreferences();
+    void loadSettingsState();
     return () => {
       cancelled = true;
     };
-  }, [isSettingsOpen]);
-
-  useEffect(() => {
-    if (isPopoverVisible.current) {
-      requestPopoverResize();
-    }
-  }, [
-    requestPopoverResize,
-    isProviderModalOpen,
-    isAboutOpen,
-    isSettingsOpen,
-    activationMessage,
-  ]);
-
-  useEffect(() => {
-    const popover = popoverRef.current;
-    if (!popover) return;
-    let frameId: number | null = null;
-
-    frameId = requestAnimationFrame(() => {
-      frameId = requestAnimationFrame(() => {
-        frameId = null;
-        const height = Math.ceil(popover.scrollHeight + verticalBoxChrome(popover));
-        const clampedHeight = Math.max(
-          MIN_POPOVER_HEIGHT,
-          Math.min(MAX_POPOVER_HEIGHT, height),
-        );
-        if (
-          lastRequestedPopoverHeight.current !== null &&
-          Math.abs(lastRequestedPopoverHeight.current - clampedHeight) < 2
-        ) {
-          return;
-        }
-        lastRequestedPopoverHeight.current = clampedHeight;
-        didResizeForCurrentOpen.current = true;
-        void invoke("resize_popover_height", { height: clampedHeight });
-      });
-    });
-    return () => {
-      if (frameId !== null) {
-        cancelAnimationFrame(frameId);
-      }
-    };
-  }, [resizeRequestVersion]);
-
-  if (summary === null) {
-    return (
-      <main className="popover loadingPopover" ref={popoverRef}>
-        <p className="loadingMessage">
-          {initialLoadFailed ? "Unable to load usage" : "Loading usage..."}
-        </p>
-      </main>
-    );
-  }
+  }, [isSettingsOpen, refreshSetupStatus]);
 
   const { provider, weeklyUsage, recentActivity, sessionSummaries } = summary;
   const liveSessionSummaries = sessionSummaries
@@ -768,28 +891,43 @@ export function App() {
   const heatmapUsage = weeklyUsage.length > 0 ? weeklyUsage : EMPTY_WEEKLY_USAGE;
   const visibleRecentActivity = recentActivity.slice(0, 3);
   const overflowActivityCount = recentActivity.length - visibleRecentActivity.length;
+  const needsQuickSetup =
+    setupStatus !== null &&
+    (!setupStatus.codexHooksInstalled || !setupStatus.notifications.enabled);
+  const areHooksInstalled = setupStatus?.codexHooksInstalled === true;
 
   return (
-    <main className="popover" ref={popoverRef}>
+    <main className="popover">
       <section className="agentSwitcher" aria-label="Agent switcher">
-        <span className="agentEdgeHint">‹</span>
-        <button className="agentTab">
+        <div className="agentTab">
           <span className="agentIcon">
             <img alt="" src={codexIconUrl} />
           </span>
           <span className="agentName">{provider.name}</span>
           <span className={`agentDot ${provider.status}`} />
           <span className="agentStatus">{statusLabel(provider.status)}</span>
-        </button>
-        <button
-          className="agentAddButton"
-          aria-label="Add provider"
-          onClick={() => setIsProviderModalOpen(true)}
-        >
-          <Plus size={15} />
-        </button>
-        <span className="agentEdgeHint">›</span>
+        </div>
       </section>
+
+      {needsQuickSetup && (
+        <section className="quickSetup" aria-label="Codex setup">
+          <span className="quickSetupIcon">
+            <Bell size={15} />
+          </span>
+          <span className="quickSetupCopy">
+            <strong>Connect Codex</strong>
+            <em>Install hooks and enable alerts for this Mac.</em>
+          </span>
+          <button
+            className="quickSetupButton"
+            disabled={isSetupPending}
+            onClick={() => void runQuickSetup()}
+            type="button"
+          >
+            {isSetupPending ? "Setting up..." : "Set up Codex"}
+          </button>
+        </section>
+      )}
 
       <section className="panelSection usageSection">
         <div className="quotaBlock">
@@ -974,9 +1112,19 @@ export function App() {
       </nav>
 
       {isAboutOpen && (
-        <div className="modalOverlay">
-          <section aria-label="About Harness Bar" className="compactDialog" role="dialog">
+        <div
+          aria-label="About modal backdrop"
+          className="modalOverlay"
+          onClick={() => setIsAboutOpen(false)}
+        >
+          <section
+            aria-label="About Harness Bar"
+            className="compactDialog"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
             <div className="modalHeader aboutHeader">
+              <h2>About Harness Bar</h2>
               <button
                 aria-label="Close about dialog"
                 className="iconButton small"
@@ -986,9 +1134,8 @@ export function App() {
               </button>
             </div>
             <div className="aboutApp">
-              <img alt="" src={appIconUrl} />
+              <img alt="" src={harnessLogoUrl} />
               <div>
-                <strong>Harness Bar</strong>
                 <p>Monitor Codex usage, sessions, and intervention alerts from the macOS menu bar.</p>
               </div>
             </div>
@@ -997,8 +1144,17 @@ export function App() {
       )}
 
       {isSettingsOpen && (
-        <div className="modalOverlay">
-          <section aria-label="Settings" className="compactDialog" role="dialog">
+        <div
+          aria-label="Settings modal backdrop"
+          className="modalOverlay"
+          onClick={() => setIsSettingsOpen(false)}
+        >
+          <section
+            aria-label="Settings"
+            className="compactDialog"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
             <div className="modalHeader">
               <h2>Settings</h2>
               <button
@@ -1010,71 +1166,80 @@ export function App() {
               </button>
             </div>
             <div className="settingsRows">
-              <div>
-                <span>Provider</span>
-                <strong>{provider.name}</strong>
-              </div>
-              <div>
-                <span>Notifications</span>
-                <button
-                  aria-checked={notificationPreferences?.enabled ?? false}
-                  aria-label="Notifications"
-                  className="switchControl"
-                  disabled={isNotificationTogglePending}
-                  onClick={() =>
-                    void updateNotificationsEnabled(!(notificationPreferences?.enabled ?? false))
-                  }
-                  role="switch"
-                  type="button"
-                >
-                  <span />
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {isProviderModalOpen && (
-        <div className="modalOverlay">
-          <section
-            aria-label="Add provider"
-            className="providerModal"
-            role="dialog"
-          >
-            <div className="modalHeader">
-              <h2>Add provider</h2>
-              <button
-                aria-label="Close provider modal"
-                className="iconButton small"
-                onClick={() => setIsProviderModalOpen(false)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="providerList">
-              {providerOptions.map((option) => (
-                <button
-                  className="providerOption"
-                  disabled={!option.configured}
-                  key={option.name}
-                >
-                  <span className="providerMark">
-                    <Bot size={17} />
-                  </span>
-                  <span className="providerCopy">
-                    <strong>{option.name}</strong>
-                    <em>{option.description}</em>
-                  </span>
-                  <span
-                    className={`providerState ${
-                      option.configured ? "configured" : ""
+              <div className="settingsRow">
+                <span className="settingsCopy">
+                  <strong className="settingsTitle">
+                    Codex hooks
+                    <span
+                      aria-label={
+                        areHooksInstalled
+                          ? "Codex hooks installed"
+                          : "Codex hooks not installed"
+                      }
+                      className={`settingsStatusDot ${areHooksInstalled ? "installed" : ""}`}
+                      role="img"
+                    />
+                  </strong>
+                  <em>Capture Codex activity for usage and alerts.</em>
+                </span>
+                <span className="settingsControls">
+                  <button
+                    aria-label={
+                      areHooksInstalled
+                        ? isHookUninstallConfirming
+                          ? "Confirm uninstall Codex hooks"
+                          : "Uninstall Codex hooks"
+                        : "Install Codex hooks"
+                    }
+                    className={`settingsActionButton ${
+                      !areHooksInstalled ? "primary" : isHookUninstallConfirming ? "danger" : ""
                     }`}
+                    disabled={isHookActionPending || setupStatus === null}
+                    onClick={() =>
+                      void (areHooksInstalled
+                        ? uninstallHooksFromSettings()
+                        : installHooksFromSettings())
+                    }
+                    type="button"
                   >
-                    {option.status}
-                  </span>
-                </button>
-              ))}
+                    {isHookActionPending
+                      ? areHooksInstalled
+                        ? "Uninstalling..."
+                        : "Installing..."
+                      : areHooksInstalled
+                        ? isHookUninstallConfirming
+                          ? "Confirm"
+                          : "Uninstall"
+                        : "Install"}
+                  </button>
+                </span>
+              </div>
+              <div className="settingsRow">
+                <span className="settingsCopy">
+                  <strong>Notifications</strong>
+                  <em>Show intervention and completion alerts.</em>
+                </span>
+                <span className="settingsControls">
+                  <button
+                    aria-checked={notificationPreferences?.enabled ?? false}
+                    aria-label="Notifications"
+                    className="switchControl"
+                    disabled={isNotificationTogglePending}
+                    onClick={() =>
+                      void updateNotificationsEnabled(!(notificationPreferences?.enabled ?? false))
+                    }
+                    role="switch"
+                    type="button"
+                  >
+                    <span />
+                  </button>
+                </span>
+              </div>
+              {settingsError && (
+                <p className="settingsError" role="status">
+                  {settingsError}
+                </p>
+              )}
             </div>
           </section>
         </div>

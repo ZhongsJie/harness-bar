@@ -1,8 +1,8 @@
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    ActivationPolicy, App, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect,
-    WebviewWindow, Window, WindowEvent, Wry,
+    image::Image, ActivationPolicy, App, AppHandle, Emitter, Manager, PhysicalPosition,
+    PhysicalSize, Rect, WebviewWindow, Window, WindowEvent, Wry,
 };
 use tokio::time::{sleep, Duration};
 
@@ -45,7 +45,7 @@ pub fn configure(app: &mut App) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon().cloned() {
+    if let Ok(icon) = Image::from_bytes(include_bytes!("../icons/menubar-icon-normalized.png")) {
         tray = tray.icon(icon).icon_as_template(true);
     }
 

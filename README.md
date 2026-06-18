@@ -12,6 +12,15 @@ The app is built with Tauri 2, Rust, React, and TypeScript. It runs as a compact
 menu bar utility, listens for local Codex lifecycle hooks, stores session events
 locally, and renders a native-feeling popover for quick status checks.
 
+<p align="center">
+  <img src="docs/assets/harness-bar-popover.png" alt="Harness Bar menu bar popover showing Codex usage, token activity, sessions, and recent activity" width="400">
+</p>
+
+The popover is designed as the primary workflow surface: it shows Codex setup
+status, 5-hour and weekly quota usage, weekly token activity, active sessions,
+recent activity, plan/model details, and quick access to settings from the menu
+bar.
+
 ## Why Harness Bar?
 
 Codex is easiest to drive from a terminal, but terminal sessions are not always
@@ -91,9 +100,10 @@ target/release/bundle/dmg/*.dmg
 ```
 
 `make release` also ad-hoc signs and verifies the generated app bundle with the
-stable bundle identifier `cn.atomage.harnessbar`. This is required for macOS to
-attach notification permissions to the app consistently during local release
-testing.
+stable bundle identifier `cn.atomage.harnessbar`, then creates the `.dmg` from
+that signed app. This is required for macOS to attach notification permissions
+to both direct release launches and DMG-installed copies consistently during
+local release testing.
 
 Open the release app:
 
@@ -107,6 +117,23 @@ Open the generated dmg:
 make open-dmg
 ```
 
+## First Run Setup
+
+For a DMG install, open `Harness Bar.app` from the mounted image or copy it to
+Applications, then click the menu bar icon. If Codex hooks or notifications are
+not ready, Harness Bar shows a **Set up Codex** action in the popover. That
+single action:
+
+1. Installs the bundled hook forwarder into `~/.codex/hooks`.
+2. Merges Harness Bar handlers into `~/.codex/hooks.json` while preserving
+   unrelated hooks.
+3. Requests macOS notification permission for Harness Bar.
+
+After setup, start a new Codex CLI session and run `/hooks` once to review and
+trust the Harness Bar command hooks. Codex requires non-managed command hooks to
+be reviewed before they run. If a hook changes, Codex may ask you to review it
+again.
+
 ## Codex Hook Setup
 
 Harness Bar receives Codex lifecycle events through a local HTTP endpoint:
@@ -115,10 +142,12 @@ Harness Bar receives Codex lifecycle events through a local HTTP endpoint:
 http://127.0.0.1:17382/hooks/codex
 ```
 
-Install the hook forwarder into your Codex home:
+The app installs the hook forwarder from bundled assets during first-run setup.
+For development or troubleshooting, you can also install the same hook files
+from the repository:
 
 ```bash
-./install-hooks.sh
+scripts/install-codex-hooks.sh
 ```
 
 This installs:
@@ -135,13 +164,13 @@ preserves unrelated hooks.
 You can also install into a custom Codex home:
 
 ```bash
-./install-hooks.sh --codex-home /path/to/.codex
+scripts/install-codex-hooks.sh --codex-home /path/to/.codex
 ```
 
 Preview the files that would be written:
 
 ```bash
-./install-hooks.sh --dry-run
+scripts/install-codex-hooks.sh --dry-run
 ```
 
 The Makefile target remains available for development workflows:
@@ -150,15 +179,9 @@ The Makefile target remains available for development workflows:
 make install-codex-hooks
 ```
 
-After installing hooks:
-
-1. Start Harness Bar.
-2. Start a new Codex CLI session.
-3. Run `/hooks` inside Codex.
-4. Review and trust the Harness Bar command hooks.
-
-Codex requires non-managed command hooks to be reviewed before they run. If a
-hook changes, Codex may ask you to review it again.
+After installing hooks manually, start or restart Harness Bar, then start a new
+Codex CLI session and run `/hooks` to review and trust the Harness Bar command
+hooks.
 
 ### Hook Events Used
 
@@ -308,7 +331,9 @@ make test-codex-hooks
 ### No sessions appear
 
 - Confirm Harness Bar is running.
-- Confirm `./install-hooks.sh` or `make install-codex-hooks` has been run.
+- Open the Harness Bar popover and run **Set up Codex** if it appears.
+- For manual installs, confirm `scripts/install-codex-hooks.sh` or
+  `make install-codex-hooks` has been run.
 - Start a new Codex process after installing hooks.
 - Run `/hooks` in Codex and trust the Harness Bar hooks.
 - Check `${TMPDIR:-/tmp}/harness-bar-codex-hook.log`.

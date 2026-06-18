@@ -142,6 +142,79 @@ button {
   background: rgba(255, 255, 255, 0.18);
 }
 
+.overlayLoading {
+  display: grid;
+  gap: 5px;
+  padding: 5px;
+  color: #aab4c4;
+  font-size: 10.5px;
+}
+
+.overlaySkeletonRow {
+  min-height: 34px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+}
+
+.overlaySkeletonIcon,
+.overlaySkeletonText,
+.overlaySkeletonMeta {
+  display: block;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.07),
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.07)
+  );
+  background-size: 180% 100%;
+  animation: overlaySkeletonPulse 1.1s ease-in-out infinite;
+}
+
+.overlaySkeletonIcon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.overlaySkeletonText {
+  height: 11px;
+}
+
+.overlaySkeletonMeta {
+  height: 9px;
+}
+
+.overlayEmpty,
+.overlayError,
+.overlayEnd {
+  margin: 7px 4px 3px;
+  color: #aab4c4;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.overlayError {
+  color: #ffd08a;
+}
+
+.overlayEnd {
+  text-align: center;
+}
+
+@keyframes overlaySkeletonPulse {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
 .popover::before {
   position: absolute;
   inset: 0;
@@ -153,17 +226,6 @@ button {
     0 -1px 0 rgba(255, 255, 255, 0.05) inset;
   content: "";
   pointer-events: none;
-}
-
-.loadingPopover {
-  align-items: center;
-  justify-content: center;
-}
-
-.loadingMessage {
-  margin: 0;
-  color: #a6b0c0;
-  font-size: 12px;
 }
 
 .agentSwitcher,
@@ -183,13 +245,6 @@ button {
   min-height: 38px;
   padding-bottom: 9px;
   border-bottom: 1px solid rgba(171, 184, 205, 0.22);
-}
-
-.agentEdgeHint {
-  flex: 0 0 auto;
-  color: #9aa6b8;
-  font-size: 15px;
-  line-height: 1;
 }
 
 .agentTab {
@@ -254,7 +309,6 @@ button {
   white-space: nowrap;
 }
 
-.agentAddButton,
 .iconButton {
   width: 28px;
   height: 28px;
@@ -266,7 +320,6 @@ button {
   background: transparent;
 }
 
-.agentAddButton:hover,
 .iconButton:hover,
 .appMenu button:hover,
 .sessionItem:hover,
@@ -277,6 +330,62 @@ button {
 .panelSection {
   padding: 10px 0;
   border-bottom: 1px solid rgba(171, 184, 205, 0.22);
+}
+
+.quickSetup {
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(171, 184, 205, 0.22);
+}
+
+.quickSetupIcon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: #9ee7b4;
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.quickSetupCopy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.quickSetupCopy strong {
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.quickSetupCopy em {
+  overflow: hidden;
+  color: #aab4c4;
+  font-size: 10.5px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quickSetupButton {
+  height: 26px;
+  border: 1px solid rgba(134, 239, 172, 0.38);
+  border-radius: 7px;
+  padding: 0 9px;
+  color: #eafff0;
+  background: rgba(34, 197, 94, 0.2);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.quickSetupButton:disabled {
+  opacity: 0.62;
 }
 
 h2 {
@@ -795,17 +904,6 @@ h2 {
   background: rgba(4, 8, 15, 0.34);
 }
 
-.providerModal {
-  width: min(330px, calc(100vw - 28px));
-  padding: 10px;
-  border: 1px solid rgba(116, 132, 156, 0.42);
-  border-radius: 12px;
-  background: rgba(18, 25, 38, 0.94);
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.36);
-  -webkit-backdrop-filter: blur(28px) saturate(145%) brightness(0.92);
-  backdrop-filter: blur(28px) saturate(145%) brightness(0.92);
-}
-
 .compactDialog {
   width: min(320px, calc(100vw - 28px));
   padding: 10px 12px 12px;
@@ -840,42 +938,136 @@ h2 {
   min-width: 0;
 }
 
-.aboutApp strong {
-  display: block;
-  margin-bottom: 3px;
-  color: #f1f5f9;
-  font-size: 13px;
-  font-weight: 750;
-}
-
 .settingsRows {
   display: grid;
-  gap: 6px;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid rgba(171, 184, 205, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
 }
 
-.settingsRows div {
-  min-height: 26px;
-  display: flex;
+.settingsRow {
+  min-height: 54px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-top: 1px solid rgba(171, 184, 205, 0.18);
+  gap: 14px;
+  padding: 10px 11px;
+  border-top: 1px solid rgba(171, 184, 205, 0.14);
   color: #aab4c4;
   font-size: 11px;
 }
 
-.settingsRows div:first-child {
+.settingsRow:first-child {
   border-top: 0;
 }
 
-.settingsRows strong {
+.settingsCopy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.settingsCopy strong {
   color: #edf2f8;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.settingsTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.settingsCopy em {
+  overflow: hidden;
+  color: #96a3b6;
+  font-size: 10.5px;
+  font-style: normal;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settingsControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.settingsStatusDot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border-radius: 50%;
+  background: #8894a7;
+  box-shadow: 0 0 0 3px rgba(136, 148, 167, 0.12);
+}
+
+.settingsStatusDot.installed {
+  background: #35d179;
+  box-shadow: 0 0 0 3px rgba(53, 209, 121, 0.13);
+}
+
+.settingsActionButton {
+  min-width: 74px;
+  height: 26px;
+  border: 1px solid rgba(131, 188, 255, 0.32);
+  border-radius: 7px;
+  padding: 0 10px;
+  color: #dcecff;
+  background: rgba(79, 161, 255, 0.13);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.settingsActionButton:hover,
+.settingsActionButton:focus-visible {
+  border-color: rgba(131, 188, 255, 0.48);
+  background: rgba(79, 161, 255, 0.2);
+  outline: none;
+}
+
+.settingsActionButton.primary {
+  border-color: rgba(74, 222, 128, 0.38);
+  color: #eafff0;
+  background: rgba(34, 197, 94, 0.18);
+}
+
+.settingsActionButton.primary:hover,
+.settingsActionButton.primary:focus-visible {
+  border-color: rgba(74, 222, 128, 0.54);
+  background: rgba(34, 197, 94, 0.26);
+}
+
+.settingsActionButton.danger {
+  border-color: rgba(255, 159, 10, 0.46);
+  color: #ffe2ad;
+  background: rgba(255, 159, 10, 0.14);
+}
+
+.settingsActionButton.danger:hover,
+.settingsActionButton.danger:focus-visible {
+  border-color: rgba(255, 159, 10, 0.62);
+  background: rgba(255, 159, 10, 0.22);
+}
+
+.settingsActionButton:disabled {
+  opacity: 0.62;
+}
+
+.settingsError {
+  margin: 8px 10px 10px;
+  color: #ffd08a;
+  font-size: 10.5px;
+  line-height: 1.2;
 }
 
 .switchControl {
-  width: 34px;
-  height: 20px;
+  width: 36px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -915,82 +1107,9 @@ h2 {
   margin-bottom: 8px;
 }
 
-.aboutHeader {
-  justify-content: flex-end;
-}
-
 .iconButton.small {
   width: 26px;
   height: 26px;
-}
-
-.providerList {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.providerOption {
-  width: 100%;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid rgba(188, 199, 216, 0.2);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  padding: 7px;
-  text-align: left;
-  color: #edf2f8;
-}
-
-.providerOption:disabled {
-  color: #9aa6b8;
-}
-
-.providerMark {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  background: rgba(79, 161, 255, 0.16);
-  color: #68adff;
-}
-
-.providerCopy {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.providerCopy strong {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.providerCopy em {
-  overflow-wrap: anywhere;
-  color: #aab4c4;
-  font-size: 10px;
-  font-style: normal;
-}
-
-.providerState {
-  flex: 0 0 auto;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #c6cedb;
-  padding: 4px 6px;
-  font-size: 10px;
-}
-
-.providerState.configured {
-  background: rgba(52, 199, 89, 0.18);
-  color: #66df89;
 }
 
 @media (max-height: 700px) {

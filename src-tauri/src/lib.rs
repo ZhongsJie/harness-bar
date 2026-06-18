@@ -1,4 +1,5 @@
 pub mod agent_hooks;
+pub mod codex_hook_installer;
 pub mod codex_tokens;
 pub mod commands;
 pub mod hook_server;
@@ -26,9 +27,20 @@ pub fn run() {
             let hook_storage = storage.clone();
             let notification_storage = storage.clone();
             let hook_app = app.handle().clone();
-            let hook_listener = tauri::async_runtime::block_on(hook_server::bind_hook_listener(
-                hook_server::default_hook_addr(),
-            ))?;
+            let hook_listener = match tauri::async_runtime::block_on(
+                hook_server::bind_hook_listener(hook_server::default_hook_addr()),
+            ) {
+                Ok(listener) => listener,
+                Err(error) if hook_server::is_address_in_use_error(&error) => {
+                    eprintln!(
+                        "Harness Bar hook server already owns {}; exiting this instance",
+                        hook_server::default_hook_addr()
+                    );
+                    app.handle().exit(0);
+                    return Ok(());
+                }
+                Err(error) => return Err(error.into()),
+            };
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = hook_server::serve_hooks_with_listener(
                     hook_storage,
@@ -51,7 +63,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_summary,
+            commands::get_recent_activity_page,
+            commands::get_setup_status,
             commands::get_notification_preferences,
+            commands::install_codex_hooks,
+            commands::uninstall_codex_hooks,
             commands::hide_popover,
             commands::hide_overflow_overlay,
             commands::quit_harness_bar,

@@ -1,5 +1,6 @@
 use harness_bar::hook_server::{
-    default_hook_addr, ingest_codex_hook, ingest_provider_hook, DEFAULT_HOOK_PORT,
+    default_hook_addr, ingest_codex_hook, ingest_provider_hook, is_address_in_use_error,
+    DEFAULT_HOOK_PORT,
 };
 use harness_bar::models::CodexHookEventType;
 use harness_bar::notifications::{
@@ -7,6 +8,34 @@ use harness_bar::notifications::{
 };
 use harness_bar::providers::codex::parse_codex_hook_event;
 use harness_bar::storage::Storage;
+
+fn completed_notification(session_id: &str, event_id: &str) -> SystemNotification {
+    SystemNotification {
+        title: "Codex finished".to_owned(),
+        body: "Done".to_owned(),
+        session_id: Some(session_id.to_owned()),
+        event_id: event_id.to_owned(),
+        kind: "task_completed".to_owned(),
+    }
+}
+
+async fn storage_with_notifications_enabled() -> Storage {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    storage
+        .set_notification_preference_enabled(true)
+        .await
+        .expect("preference writes");
+    storage
+}
+
+async fn notification_gate_result(
+    storage: &Storage,
+    notification: &SystemNotification,
+) -> &'static str {
+    harness_bar::hook_server::notification_gate_for_test(storage, notification)
+        .await
+        .expect("notification gate runs")
+}
 
 #[test]
 fn parses_permission_waiting_hook() {
@@ -156,6 +185,16 @@ fn default_hook_addr_is_localhost_only() {
     );
 }
 
+#[test]
+fn detects_hook_port_conflict_as_address_in_use() {
+    let error = anyhow::Error::new(std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        "address already in use",
+    ));
+
+    assert!(is_address_in_use_error(&error));
+}
+
 #[tokio::test]
 async fn ingest_codex_hook_returns_stored_event_for_notifications() {
     let storage = Storage::in_memory().await.expect("storage opens");
@@ -299,39 +338,82 @@ async fn ingest_official_codex_user_prompt_as_task_started() {
 #[tokio::test]
 async fn notification_gate_defaults_to_skipped_when_preference_is_off() {
     let storage = Storage::in_memory().await.unwrap();
-    let notification = SystemNotification {
-        title: "Codex finished".to_owned(),
-        body: "Done".to_owned(),
-        session_id: Some("session-1".to_owned()),
-        event_id: "event-1".to_owned(),
-        kind: "task_completed".to_owned(),
-    };
+    let notification = completed_notification("session-1", "event-1");
 
-    let result = harness_bar::hook_server::notification_gate_for_test(&storage, &notification)
-        .await
-        .unwrap();
+    let result = notification_gate_result(&storage, &notification).await;
 
     assert_eq!(result, "disabled");
 }
 
 #[tokio::test]
 async fn notification_gate_allows_when_preference_is_on() {
-    let storage = Storage::in_memory().await.unwrap();
-    storage
-        .set_notification_preference_enabled(true)
-        .await
-        .unwrap();
-    let notification = SystemNotification {
-        title: "Codex finished".to_owned(),
-        body: "Done".to_owned(),
-        session_id: Some("session-1".to_owned()),
-        event_id: "event-1".to_owned(),
-        kind: "task_completed".to_owned(),
-    };
+    let storage = storage_with_notifications_enabled().await;
+    let notification = completed_notification("session-1", "event-1");
 
-    let result = harness_bar::hook_server::notification_gate_for_test(&storage, &notification)
+    let result = notification_gate_result(&storage, &notification).await;
+
+    assert_eq!(result, "enabled");
+}
+
+#[tokio::test]
+async fn notification_gate_skips_stop_when_turn_had_no_execution() {
+    let storage = storage_with_notifications_enabled().await;
+    let raw = serde_json::json!({
+        "session_id": "session-idle",
+        "turn_id": "turn-idle",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "Stop",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "stop_hook_active": false,
+        "last_assistant_message": "No tools were run."
+    });
+    let event = ingest_provider_hook(&storage, "codex", &raw)
         .await
-        .unwrap();
+        .expect("official hook ingests");
+    let notification = system_notification_from_event(&event).expect("completion notification");
+
+    let result = notification_gate_result(&storage, &notification).await;
+
+    assert_eq!(result, "disabled");
+}
+
+#[tokio::test]
+async fn notification_gate_allows_stop_after_tool_execution() {
+    let storage = storage_with_notifications_enabled().await;
+    let pre_tool = serde_json::json!({
+        "session_id": "session-active",
+        "turn_id": "turn-active",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "PreToolUse",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": { "cmd": "cargo test" },
+        "tool_use_id": "tool-1"
+    });
+    ingest_provider_hook(&storage, "codex", &pre_tool)
+        .await
+        .expect("pre tool hook ingests");
+    let stop = serde_json::json!({
+        "session_id": "session-active",
+        "turn_id": "turn-active",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/tmp/project",
+        "hook_event_name": "Stop",
+        "model": "gpt-5.1-codex",
+        "permission_mode": "default",
+        "stop_hook_active": false,
+        "last_assistant_message": "Tests passed."
+    });
+    let event = ingest_provider_hook(&storage, "codex", &stop)
+        .await
+        .expect("official hook ingests");
+    let notification = system_notification_from_event(&event).expect("completion notification");
+
+    let result = notification_gate_result(&storage, &notification).await;
 
     assert_eq!(result, "enabled");
 }

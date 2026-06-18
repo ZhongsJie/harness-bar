@@ -17,6 +17,8 @@ use tokio::sync::Mutex;
 const FIVE_HOUR_LIMIT_SECONDS: i64 = 5 * 60 * 60;
 const SESSION_ACTIVE_TTL_SECONDS: i64 = 30 * 60;
 const CLI_USAGE_CACHE_TTL_SECONDS: i64 = 10 * 60;
+const DEFAULT_ACTIVITY_PAGE_SIZE: u32 = 20;
+const MAX_ACTIVITY_PAGE_SIZE: u32 = 100;
 const POPOVER_WIDTH: f64 = 400.0;
 const MIN_POPOVER_HEIGHT: f64 = 320.0;
 const MAX_POPOVER_HEIGHT: f64 = 1100.0;
@@ -58,7 +60,7 @@ pub struct DailyUsageView {
     pub source: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivityItemView {
     pub id: String,
@@ -66,6 +68,13 @@ pub struct ActivityItemView {
     pub kind: String,
     pub occurred_label: String,
     pub session_label: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityPageView {
+    pub items: Vec<ActivityItemView>,
+    pub next_offset: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,6 +106,21 @@ pub struct AppSummaryView {
 pub struct NotificationPreferencesView {
     pub enabled: bool,
     pub system_status: NotificationSystemStatus,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupStatusView {
+    pub codex_hooks_installed: bool,
+    pub notifications: NotificationPreferencesView,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexHookInstallView {
+    pub config_path: PathBuf,
+    pub hook_path: PathBuf,
+    pub enrichment_path: PathBuf,
 }
 
 #[derive(Clone)]
@@ -159,6 +183,22 @@ pub async fn get_app_summary(state: State<'_, AppState>) -> Result<AppSummaryVie
             .await
             .unwrap_or_else(|_| fallback_app_summary()),
     )
+}
+
+#[tauri::command]
+pub async fn get_recent_activity_page(
+    state: State<'_, AppState>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+) -> Result<ActivityPageView, String> {
+    build_recent_activity_page_from_storage(
+        &state.storage,
+        Utc::now(),
+        offset.unwrap_or(0),
+        limit.unwrap_or(DEFAULT_ACTIVITY_PAGE_SIZE),
+    )
+    .await
+    .map_err(|error| error.to_string())
 }
 
 pub async fn notification_preferences_from_storage(
@@ -233,6 +273,47 @@ pub async fn set_notifications_enabled(
 }
 
 #[tauri::command]
+pub async fn get_setup_status(state: State<'_, AppState>) -> Result<SetupStatusView, String> {
+    let codex_home =
+        crate::codex_hook_installer::default_codex_home().map_err(|error| error.to_string())?;
+    let codex_hooks_installed = crate::codex_hook_installer::codex_hooks_installed(&codex_home)
+        .map_err(|error| error.to_string())?;
+    let notifications = notification_preferences_from_storage(&state.storage)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(SetupStatusView {
+        codex_hooks_installed,
+        notifications,
+    })
+}
+
+#[tauri::command]
+pub fn install_codex_hooks() -> Result<CodexHookInstallView, String> {
+    let codex_home =
+        crate::codex_hook_installer::default_codex_home().map_err(|error| error.to_string())?;
+    let result = crate::codex_hook_installer::install_bundled_codex_hooks(codex_home)
+        .map_err(|error| error.to_string())?;
+    Ok(CodexHookInstallView {
+        config_path: result.config_path,
+        hook_path: result.hook_path,
+        enrichment_path: result.enrichment_path,
+    })
+}
+
+#[tauri::command]
+pub fn uninstall_codex_hooks() -> Result<CodexHookInstallView, String> {
+    let codex_home =
+        crate::codex_hook_installer::default_codex_home().map_err(|error| error.to_string())?;
+    let result = crate::codex_hook_installer::uninstall_codex_hooks(&codex_home)
+        .map_err(|error| error.to_string())?;
+    Ok(CodexHookInstallView {
+        config_path: result.config_path,
+        hook_path: result.hook_path,
+        enrichment_path: result.enrichment_path,
+    })
+}
+
+#[tauri::command]
 pub fn hide_popover(app_handle: AppHandle<Wry>) {
     crate::menubar::hide_popover(&app_handle);
     crate::overlay_window::hide_overlay(&app_handle);
@@ -297,6 +378,52 @@ pub async fn build_app_summary_from_storage_with_timezone(
     timezone: FixedOffset,
 ) -> anyhow::Result<AppSummaryView> {
     build_app_summary_from_storage_and_cli_usage_for_timezone(storage, now, None, timezone).await
+}
+
+pub async fn build_recent_activity_page_from_storage(
+    storage: &Storage,
+    now: DateTime<Utc>,
+    offset: u32,
+    limit: u32,
+) -> anyhow::Result<ActivityPageView> {
+    build_recent_activity_page_from_storage_with_timezone(
+        storage,
+        now,
+        local_timezone_offset(now),
+        offset,
+        limit,
+    )
+    .await
+}
+
+pub async fn build_recent_activity_page_from_storage_with_timezone(
+    storage: &Storage,
+    now: DateTime<Utc>,
+    timezone: FixedOffset,
+    offset: u32,
+    limit: u32,
+) -> anyhow::Result<ActivityPageView> {
+    let week_start = start_of_week(now, timezone);
+    storage
+        .delete_codex_events_before("codex", week_start)
+        .await?;
+    let limit = limit.clamp(1, MAX_ACTIVITY_PAGE_SIZE) as usize;
+    let offset = offset as usize;
+    let activities = storage
+        .list_codex_events_since("codex", week_start)
+        .await?
+        .iter()
+        .filter_map(|event| activity_from_event(event, now))
+        .collect::<Vec<_>>();
+    let items = activities
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .cloned()
+        .collect::<Vec<_>>();
+    let next_offset = (offset + items.len() < activities.len()).then_some((offset + limit) as u32);
+
+    Ok(ActivityPageView { items, next_offset })
 }
 
 pub async fn build_app_summary_from_storage_and_cli_usage(

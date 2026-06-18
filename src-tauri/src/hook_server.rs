@@ -1,6 +1,7 @@
 use crate::agent_hooks::{agent_event_to_codex_event, parse_provider_hook, CODEX_PROVIDER_ID};
-use crate::notifications::system_notification_from_event;
-use crate::storage::Storage;
+use crate::models::CodexHookEventType;
+use crate::notifications::{system_notification_from_event, SystemNotification};
+use crate::storage::{Storage, StoredCodexEvent};
 use anyhow::Result;
 use axum::{
     extract::{Path as AxumPath, State},
@@ -10,6 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::io;
 use std::net::SocketAddr;
 use tauri::{AppHandle, Emitter, Wry};
 
@@ -196,6 +198,13 @@ pub async fn bind_hook_listener(addr: SocketAddr) -> Result<tokio::net::TcpListe
     Ok(tokio::net::TcpListener::bind(addr).await?)
 }
 
+pub fn is_address_in_use_error(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<io::Error>())
+        .any(|io_error| io_error.kind() == io::ErrorKind::AddrInUse)
+}
+
 pub async fn serve_hooks_with_listener(
     storage: Storage,
     listener: tokio::net::TcpListener,
@@ -270,19 +279,83 @@ async fn notify_event_if_needed(
 
 async fn notification_gate(
     storage: &Storage,
-    _notification: &crate::notifications::SystemNotification,
+    notification: &SystemNotification,
 ) -> anyhow::Result<NotificationGate> {
-    if storage.notification_preference_enabled().await? {
-        Ok(NotificationGate::Enabled)
-    } else {
-        Ok(NotificationGate::Disabled)
+    if !storage.notification_preference_enabled().await? {
+        return Ok(NotificationGate::Disabled);
     }
+
+    if should_suppress_idle_stop_notification(storage, notification).await? {
+        return Ok(NotificationGate::Disabled);
+    }
+
+    Ok(NotificationGate::Enabled)
+}
+
+async fn should_suppress_idle_stop_notification(
+    storage: &Storage,
+    notification: &SystemNotification,
+) -> anyhow::Result<bool> {
+    if notification.kind != "task_completed" {
+        return Ok(false);
+    }
+    let Some(session_id) = notification.session_id.as_deref() else {
+        return Ok(false);
+    };
+    let events = storage.list_codex_events_for_session(session_id).await?;
+    let Some(stop_event) = notification_event(&events, notification) else {
+        return Ok(false);
+    };
+    if hook_event_name(stop_event) != Some("Stop") {
+        return Ok(false);
+    }
+    let Some(task_id) = stop_event.task_id.as_deref() else {
+        return Ok(true);
+    };
+
+    Ok(!turn_had_execution_before(&events, task_id, stop_event))
+}
+
+fn notification_event<'a>(
+    events: &'a [StoredCodexEvent],
+    notification: &SystemNotification,
+) -> Option<&'a StoredCodexEvent> {
+    events
+        .iter()
+        .find(|event| event.event_id == notification.event_id)
+}
+
+fn turn_had_execution_before(
+    events: &[StoredCodexEvent],
+    task_id: &str,
+    terminal_event: &StoredCodexEvent,
+) -> bool {
+    events.iter().any(|event| {
+        event.task_id.as_deref() == Some(task_id)
+            && event.occurred_at < terminal_event.occurred_at
+            && is_execution_marker(event)
+    })
+}
+
+fn is_execution_marker(event: &StoredCodexEvent) -> bool {
+    match hook_event_name(event) {
+        Some("PreToolUse") | Some("PermissionRequest") | Some("SubagentStart") => true,
+        Some(_) => false,
+        None => event.event_type == CodexHookEventType::TaskStarted,
+    }
+}
+
+fn hook_event_name(event: &StoredCodexEvent) -> Option<&str> {
+    event
+        .payload
+        .get("hook_event_name")
+        .and_then(serde_json::Value::as_str)
 }
 
 #[doc(hidden)]
 pub async fn notification_gate_for_test(
     storage: &Storage,
-    notification: &crate::notifications::SystemNotification,
+    notification: &SystemNotification,
 ) -> anyhow::Result<&'static str> {
     Ok(notification_gate(storage, notification).await?.as_str())
 }
