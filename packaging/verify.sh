@@ -15,3 +15,8 @@ test "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true
 for logo in ../src/App/Logos/*.png; do
   cmp "$logo" "$app/Contents/Resources/Logos/$(basename "$logo")"
 done
+for language in en zh-Hans; do
+  file="$app/Contents/Resources/$language.lproj/Localizable.strings"
+  plutil -lint "$file"
+  cmp "$file" "../src/App/$language.lproj/Localizable.strings"
+done

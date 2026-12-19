@@ -6,6 +6,8 @@
 
 上图使用示例数据。任一额度达到 90% 时，菜单栏 H 标记的右侧会变为感叹号。开启系统的“减少动态效果”可关闭过渡动效。服务图标来自官方客户端，来源与授权范围见 [NOTICE](NOTICE)。
 
+界面随 macOS 语言选择简体中文或英文。其他语言使用英文。日期、时间和数值采用系统地区格式。
+
 ## 安装
 
 从 GitHub Actions 的 macOS 构建下载 HarnessBar-macOS 产物并解压，或在装有 Xcode 的 Mac 上运行 `make package`。打开与处理器架构匹配的 DMG，将 Harness Bar 拖入 Applications 后启动。镜像旁的 SHA-256 文件可用 `shasum -a 256 -c HarnessBar-arm64.dmg.sha256` 校验。

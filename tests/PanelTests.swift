@@ -32,7 +32,7 @@ final class PanelTests: XCTestCase {
           codex ? "Plus" : "Antigravity",
           [
             try XCTUnwrap(Meter("5h", codex ? 38 : 14, Date().addingTimeInterval(6390))),
-            try XCTUnwrap(Meter("每周", codex ? 61 : 32, Date().addingTimeInterval(186300))),
+            try XCTUnwrap(Meter("Weekly", codex ? 61 : 32, Date().addingTimeInterval(186300))),
           ])
         var history = History()
         for (index, count) in [83, 29, 100, 39, 80, 0, 24].enumerated() {
@@ -42,7 +42,10 @@ final class PanelTests: XCTestCase {
         store.history[agent] = history
       }
     }
-    let host = NSHostingView(rootView: Panel(store: store))
+    let language = env["HARNESS_TEST_LOCALE"]
+    let host = NSHostingView(
+      rootView: Panel(store: store).environment(
+        \.locale, language.map { Locale(identifier: $0) } ?? .current))
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
       backing: .buffered, defer: false)
@@ -84,7 +87,9 @@ final class PanelTests: XCTestCase {
       host.cacheDisplay(in: host.bounds, to: bitmap)
       let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent()
-      let directory = base.appending(path: live ? "release/screenshots" : "docs")
+      let directory = base.appending(
+        path: language.map { "release/screenshots/" + $0 }
+          ?? (live ? "release/screenshots" : "docs"))
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(
         to: directory.appending(path: name + ".png"))
@@ -112,5 +117,19 @@ extension PanelTests {
     let normal = try XCTUnwrap(Mark.regular.tiffRepresentation)
     let alert = try XCTUnwrap(Mark.warning.tiffRepresentation)
     XCTAssertNotEqual(normal, alert)
+  }
+}
+
+extension PanelTests {
+  func testLanguages() {
+    let chinese = Strings(Locale(identifier: "zh-Hans-CN"))
+    let english = Strings(Locale(identifier: "en-CN"))
+    XCTAssertEqual(chinese("Usage"), "订阅用量")
+    XCTAssertEqual(english("Usage"), "Usage")
+    XCTAssertEqual(chinese("Updated %@", "12:00"), "12:00 更新")
+    XCTAssertEqual(english("Updated %@", "12:00"), "Updated 12:00")
+    XCTAssertEqual(chinese("Weekly"), "每周")
+    XCTAssertEqual(english("Weekly"), "Weekly")
+    XCTAssertEqual(chinese("%@ not found · Expand for setup", "agy"), "未找到 agy · 展开查看登录说明")
   }
 }

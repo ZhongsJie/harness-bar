@@ -38,12 +38,13 @@ public struct Report {
       else {
         return nil
       }
-      let label = minutes == 10080 ? "每周" : minutes % 60 == 0 ? "\(minutes/60)h" : "\(minutes)m"
+      let label = minutes == 10080 ? "Weekly" : minutes % 60 == 0 ? "\(minutes/60)h" : "\(minutes)m"
       return Meter(
         label, (w["usedPercent"] as? NSNumber)?.doubleValue,
         ((w["resetsAt"] as? NSNumber)?.doubleValue).map(Date.init(timeIntervalSince1970:)))
     }
-    return Self(plan, meters, meters.isEmpty ? "暂无额度，请用 ChatGPT 登录 Codex" : "")
+    return Self(
+      plan, meters, meters.isEmpty ? "No quota available. Sign in to Codex with ChatGPT." : "")
   }
   static func google(_ data: Object) -> Self {
     let groups = data["groups"] as? [Object] ?? []
@@ -53,11 +54,13 @@ public struct Report {
       guard let fraction = b["remaining_fraction"] as? Double, let window = b["window"] as? String
       else { return nil }
       let label =
-        window == "weekly" ? "每周" : window.contains("5") || window.contains("five") ? "5h" : window
+        window == "weekly"
+        ? "Weekly" : window.contains("5") || window.contains("five") ? "5h" : window
       return Meter(label, (1 - fraction) * 100, isoDate(b["reset_time"] as? String))
     }.sorted { $0.label < $1.label }
     return Self(
-      data["tier"] as? String ?? "Antigravity", meters, meters.isEmpty ? "暂无 Gemini 额度" : "")
+      data["tier"] as? String ?? "Antigravity", meters,
+      meters.isEmpty ? "Gemini quota unavailable" : "")
   }
 }
 func isoDate(_ value: String?) -> Date? {
@@ -89,7 +92,7 @@ public enum Agent: String, CaseIterable, Identifiable {
     guard
       let file = paths.map({ $0 + "/" + command }).first(
         where: FileManager.default.isExecutableFile)
-    else { return Report("", [], "未找到 \(command) · 展开查看登录说明", missingCLI: true) }
+    else { return Report("", [], "%@ not found · Expand for setup", missingCLI: true) }
     let process = Process()
     let input = Pipe()
     let output = Pipe()
@@ -152,7 +155,7 @@ public enum Agent: String, CaseIterable, Identifiable {
           }
         }
       }
-    } catch { return Report("", [], "无法读取 \(command) · 检查版本和登录状态") }
-    return Report("", [], "查询失败 · 检查网络或运行 \(command) login")
+    } catch { return Report("", [], "Cannot read %@ · Check version and sign-in") }
+    return Report("", [], "Check your network or run %@ login")
   }
 }

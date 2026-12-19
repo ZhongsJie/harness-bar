@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct HarnessBar: App {
+  @Environment(\.locale) private var locale
+  private var strings: Strings { Strings(locale) }
   @StateObject private var store = Dashboard()
   var body: some Scene {
     MenuBarExtra {
@@ -10,7 +12,7 @@ struct HarnessBar: App {
     } label: {
       let warning = store.reports.values.flatMap(\.meters).contains { $0.used >= 90 }
       Image(nsImage: warning ? Mark.warning : Mark.regular).accessibilityLabel(
-        warning ? "Harness Bar，额度已用超过九成" : "Harness Bar")
+        warning ? strings("Harness Bar, at least 90% of quota used") : "Harness Bar")
     }.menuBarExtraStyle(.window)
   }
 }
@@ -68,6 +70,8 @@ struct HarnessBar: App {
 }
 
 struct Panel: View {
+  @Environment(\.locale) private var locale
+  private var strings: Strings { Strings(locale) }
   @Environment(\.accessibilityReduceMotion) private var reduced
   @ObservedObject var store: Dashboard
   @State private var selected: Agent?
@@ -76,37 +80,42 @@ struct Panel: View {
     VStack(spacing: 0) {
       ZStack {
         VStack(spacing: 3) {
-          Text("订阅用量").font(.system(size: 15, weight: .semibold))
+          Text(strings("Usage")).font(.system(size: 15, weight: .semibold))
           if let checked = store.checked {
-            Text("\(checked.formatted(date:.omitted,time:.shortened)) 更新").font(.caption)
+            Text(strings("Updated %@", checked.formatted(.dateTime.hour().minute().locale(locale))))
+              .font(.caption)
               .foregroundStyle(.secondary)
           } else {
-            Text("正在识别订阅").font(.caption).foregroundStyle(.secondary)
+            Text(strings("Checking subscriptions…")).font(.caption).foregroundStyle(.secondary)
           }
         }
         HStack {
           if store.refreshing {
             ProgressView().controlSize(.small).frame(width: 34, height: 34).lens(Circle())
-              .accessibilityLabel("刷新中")
+              .accessibilityLabel(strings("Refreshing"))
           } else {
-            Button("立即刷新", systemImage: "arrow.clockwise", action: store.refresh).keyboardShortcut(
-              "r"
-            ).help("立即刷新")
+            Button(strings("Refresh now"), systemImage: "arrow.clockwise", action: store.refresh)
+              .keyboardShortcut(
+                "r"
+              ).help(strings("Refresh now"))
           }
           Spacer()
-          Button("设置", systemImage: preferences ? "xmark" : "slider.horizontal.3") {
+          Button(strings("Settings"), systemImage: preferences ? "xmark" : "slider.horizontal.3") {
             withAnimation(reduced ? nil : .smooth(duration: 0.2)) { preferences.toggle() }
-          }.help("刷新设置")
+          }.help(strings("Refresh settings"))
         }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.horizontal, 14)
       }.padding(.top, 15).padding(.bottom, 10)
       if preferences {
-        Toggle("优先使用 Gemini CLI 订阅", isOn: $store.preferGeminiCLI).disabled(store.refreshing)
-          .padding(.top, 12)
-        Picker("自动刷新", selection: $store.interval) {
-          Text("手动").tag(0)
-          ForEach([5, 15, 30, 60], id: \.self) { Text("\($0) 分钟").tag($0) }
+        Toggle(strings("Prefer Gemini CLI subscription"), isOn: $store.preferGeminiCLI).disabled(
+          store.refreshing
+        )
+        .padding(.top, 12)
+        Picker(strings("Auto-refresh"), selection: $store.interval) {
+          Text(strings("Manual")).tag(0)
+          ForEach([5, 15, 30, 60], id: \.self) { Text(strings("%@ min", String($0))).tag($0) }
         }.padding()
-        Button("退出 Harness Bar") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        Button(strings("Quit Harness Bar")) { NSApplication.shared.terminate(nil) }
+          .keyboardShortcut("q")
           .buttonStyle(.plain)
           .foregroundStyle(.secondary).padding(.bottom, 12)
         Divider()
@@ -124,19 +133,22 @@ struct Panel: View {
         }
       }.padding(.horizontal, 7).padding(.vertical, 4)
       HStack {
-        Label("Token", systemImage: "chart.bar.fill").font(
+        Label(strings("Tokens"), systemImage: "chart.bar.fill").font(
           .system(size: 13, weight: .semibold, design: .rounded))
         Spacer()
         let values = store.history.values
         if values.isEmpty {
-          Text(store.refreshing ? "正在读取…" : "暂无本地记录").foregroundStyle(.secondary)
+          Text(store.refreshing ? strings("Reading…") : strings("No local activity"))
+            .foregroundStyle(.secondary)
         } else {
-          Text("今日").foregroundStyle(.secondary)
+          Text(strings("Today")).foregroundStyle(.secondary)
           Amount(count: values.map(\.today).reduce(0, +))
-          Text("近 7 天").foregroundStyle(.secondary)
+          Text(strings("7 days")).foregroundStyle(.secondary)
           Amount(count: values.map(\.total).reduce(0, +))
         }
-      }.monospacedDigit().padding(.horizontal, 16).padding(.vertical, 13).lens(Capsule()).padding(
+      }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 16).padding(
+        .vertical, 13
+      ).lens(Capsule()).padding(
         .horizontal, 12
       ).padding(.top, 5)
         .padding(.bottom, 12)
@@ -151,29 +163,27 @@ struct Panel: View {
   }
 }
 
-func compact(_ n: Int) -> String {
-  n.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
-}
-
 struct UsageRow: View {
   let agent: Agent
   let report: Report?
   let history: History?
   let expanded: Bool
   let toggle: () -> Void
+  @Environment(\.locale) private var locale
+  private var strings: Strings { Strings(locale) }
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var hover = false
   var meterDetails: some View {
     VStack(spacing: 9) {
       ForEach(report?.meters ?? []) { meter in
         HStack {
-          Text(meter.label).lineLimit(1)
+          Text(meter.label == "Weekly" ? strings("Weekly") : meter.label).lineLimit(1)
           Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
-          Text("重置")
+          Text(strings("Resets"))
           Spacer()
           Text(
             meter.reset?.formatted(
-              .dateTime.month().day().hour().minute().locale(Locale(identifier: "zh_CN"))) ?? "未提供")
+              .dateTime.month().day().hour().minute().locale(locale)) ?? strings("Unavailable"))
         }
       }
     }
@@ -200,19 +210,24 @@ struct UsageRow: View {
               if let reset = report?.meters.compactMap(\.reset).min() {
                 TimelineView(.periodic(from: .now, by: 60)) { time in
                   let mins = Int(ceil(reset.timeIntervalSince(time.date) / 60))
-                  Text(mins <= 0 ? "待刷新" : (mins >= 60 ? "\(mins/60)h " : "") + "\(mins%60)m 后重置")
-                    .font(.caption).foregroundStyle(.secondary)
+                  Text(
+                    mins <= 0
+                      ? strings("Refresh due")
+                      : strings("Resets in %@", (mins >= 60 ? "\(mins/60)h " : "") + "\(mins%60)m")
+                  )
+                  .font(.caption).foregroundStyle(.secondary)
                 }
               }
             }
             if let report {
               if !report.note.isEmpty {
-                Text(report.note).font(.caption).foregroundStyle(.secondary)
+                Text(strings(report.note, agent.command)).font(.caption).foregroundStyle(.secondary)
               }
               HStack(spacing: 16) {
                 ForEach(report.meters.prefix(report.geminiCLI ? 1 : 2)) { meter in
                   HStack(spacing: 6) {
-                    Text(meter.label).lineLimit(1).foregroundStyle(.secondary)
+                    Text(meter.label == "Weekly" ? strings("Weekly") : meter.label).lineLimit(1)
+                      .foregroundStyle(.secondary)
                     QuotaBar(value: meter.used, tint: tint)
                     Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
                       .monospacedDigit().contentTransition(
@@ -223,7 +238,7 @@ struct UsageRow: View {
                 }
               }
             } else {
-              Text("正在获取额度…").foregroundStyle(.secondary).font(.caption)
+              Text(strings("Fetching limits…")).foregroundStyle(.secondary).font(.caption)
             }
           }
           Image(systemName: "chevron.right").rotationEffect(.degrees(expanded ? 90 : 0)).font(
@@ -243,7 +258,7 @@ struct UsageRow: View {
           if let history {
             WeekChart(history: history, tint: tint)
           } else {
-            Text("近 7 天暂无本地 Token 记录").foregroundStyle(.secondary)
+            Text(strings("No local token activity in the last 7 days")).foregroundStyle(.secondary)
           }
           if report?.meters.isEmpty == false {
             HStack {
@@ -251,15 +266,22 @@ struct UsageRow: View {
                 report?.geminiCLI == true
                   ? "Gemini CLI" : agent == .codex ? "Codex CLI" : "Antigravity CLI")
               Spacer()
-              Text("今日  " + (history?.today.formatted() ?? "—") + " Token").monospacedDigit()
+              Text(
+                strings(
+                  "Today · %@ tokens", history?.today.formatted(.number.locale(locale)) ?? "—")
+              ).monospacedDigit()
             }.foregroundStyle(.secondary)
           } else {
             Text(
               agent == .codex
-                ? "数据来自 Codex CLI · 使用 codex login 登录"
+                ? strings("Codex CLI · Sign in with codex login.")
                 : report?.geminiCLI == true
-                  ? "额度来自 Gemini CLI · 运行 gemini 更新登录。总览显示用量最高的模型。"
-                  : "额度来自 Antigravity CLI · 使用 agy login 登录。Token 包含本机 Gemini CLI 和 Antigravity 的 Gemini 记录。"
+                  ? strings(
+                    "Gemini CLI · Run gemini to sign in again. The overview shows the most used model."
+                  )
+                  : strings(
+                    "Antigravity CLI · Sign in with agy login. Tokens include local Gemini activity from both CLIs."
+                  )
             ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           }
         }.font(.caption).padding(.horizontal, 14).padding(.bottom, 14).transition(

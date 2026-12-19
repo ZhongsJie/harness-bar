@@ -27,7 +27,8 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
     let sorted = models.values.sorted {
       $0.used == $1.used ? $0.label < $1.label : $0.used > $1.used
     }
-    return Report(name, sorted, sorted.isEmpty ? "Gemini CLI 未返回模型额度" : "", geminiCLI: true)
+    return Report(
+      name, sorted, sorted.isEmpty ? "Gemini CLI returned no model quotas" : "", geminiCLI: true)
   }
   static func fetch() async -> Report {
     let file = FileManager.default.homeDirectoryForCurrentUser.appending(
@@ -36,7 +37,7 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
       let auth = try? JSONSerialization.jsonObject(with: bytes) as? Object,
       let token = auth["access_token"] as? String, !token.isEmpty,
       (auth["expiry_date"] as? Double ?? .infinity) > Date().timeIntervalSince1970 * 1000
-    else { return Report("", [], "请运行 gemini 更新登录或安装 agy", geminiCLI: true) }
+    else { return Report("", [], "Run gemini to sign in again or install agy", geminiCLI: true) }
     let session = URLSession(
       configuration: .ephemeral, delegate: GoogleSession(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
@@ -69,6 +70,6 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
       }
       let quota = try? await post("retrieveUserQuota", ["project": project])
       return parse(account, quota ?? [:])
-    } catch { return Report("", [], "检查网络和 Gemini CLI 登录", geminiCLI: true) }
+    } catch { return Report("", [], "Check your network and Gemini CLI login", geminiCLI: true) }
   }
 }
