@@ -14,3 +14,7 @@
 .codegraph
 .cursor
 data
+
+.build/
+.swiftpm/
+release/
