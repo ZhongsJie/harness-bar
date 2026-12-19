@@ -15,7 +15,8 @@ struct Icon {
             .white.opacity(0.22), lineWidth: 5)
         )
         .frame(width: 826, height: 826).shadow(color: .black.opacity(0.24), radius: 20, y: 19)
-      Mascot().frame(width: 660, height: 660).shadow(color: .black.opacity(0.35), radius: 15, y: 24)
+      Monogram().frame(width: 660, height: 660).shadow(
+        color: .black.opacity(0.35), radius: 15, y: 24)
     }.frame(width: 1024, height: 1024)
     let renderer = ImageRenderer(content: view)
     for size in [16, 32, 128, 256, 512] {

@@ -11,7 +11,37 @@ final class PanelTests: XCTestCase {
     }
     _ = NSApplication.shared
     let store = Dashboard(start: false)
-    store.reports[.codex] = Report("Plus", [try XCTUnwrap(Meter("5h", 12, nil))])
+    let env = ProcessInfo.processInfo.environment
+    let capture = env["HARNESS_SHOTS"] == "1"
+    let live = capture && env["HARNESS_LIVE"] == "1"
+    if live {
+      store.refresh()
+      let deadline = Date().addingTimeInterval(65)
+      while store.refreshing && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+      }
+      XCTAssertFalse(store.refreshing)
+      for agent in Agent.allCases {
+        XCTAssertFalse(try XCTUnwrap(store.reports[agent]).meters.isEmpty)
+      }
+    } else {
+      store.checked = Date()
+      for agent in Agent.allCases {
+        let codex = agent == .codex
+        store.reports[agent] = Report(
+          codex ? "Plus" : "Antigravity",
+          [
+            try XCTUnwrap(Meter("5h", codex ? 38 : 14, Date().addingTimeInterval(6390))),
+            try XCTUnwrap(Meter("每周", codex ? 61 : 32, Date().addingTimeInterval(186300))),
+          ])
+        var history = History()
+        for (index, count) in [83, 29, 100, 39, 80, 0, 24].enumerated() {
+          let date = Calendar.current.date(byAdding: .day, value: index - 6, to: Date()) ?? Date()
+          history.days[Calendar.current.startOfDay(for: date)] = count * 6712
+        }
+        store.history[agent] = history
+      }
+    }
     let host = NSHostingView(rootView: Panel(store: store))
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
@@ -45,17 +75,36 @@ final class PanelTests: XCTestCase {
       host.layoutSubtreeIfNeeded()
       window.setContentSize(host.fittingSize)
     }
-    try click(90, 112)
+    func save(_ name: String, dark: Bool) throws {
+      guard capture else { return }
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+      host.layoutSubtreeIfNeeded()
+      let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent()
+      let directory = base.appending(path: live ? "release/screenshots" : "docs")
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(
+        to: directory.appending(path: name + ".png"))
+    }
+    try save("overview", dark: false)
+    try click(90, 94)
+    try save("details", dark: true)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
-    try click(90, 112)
+    try click(90, 94)
     XCTAssertEqual(host.fittingSize.height, initial.height)
-    try click(371, 40)
+    try click(371, 32)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
   }
 }
 
 extension PanelTests {
   @MainActor func testMenuArtwork() throws {
+    for agent in Agent.allCases {
+      for dark in [true, false] { XCTAssertNotNil(ProviderLogo.artwork(agent, dark: dark)) }
+    }
     for icon in [Mark.regular, Mark.warning] {
       XCTAssertTrue(icon.isTemplate)
       XCTAssertEqual(icon.size, NSSize(width: 20, height: 18))

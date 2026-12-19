@@ -4,7 +4,7 @@
 
 <img src="docs/overview.png" width="380" alt="浅色用量总览示例"> <img src="docs/details.png" width="380" alt="深色七日用量示例">
 
-上图使用示例数据。菜单栏的小眼镜在任一额度达到 90% 时变为感叹号。刷新后角色会眨眼，开启系统的“减少动态效果”可关闭动效。
+上图使用示例数据。任一额度达到 90% 时，菜单栏 H 标记的右侧会变为感叹号。开启系统的“减少动态效果”可关闭过渡动效。服务图标来自官方客户端，来源与授权范围见 [NOTICE](NOTICE)。
 
 ## 安装
 
@@ -22,7 +22,7 @@
 
 不同客户端可能登录不同账号，Google 两种来源的额度单独展示。通用网页订阅、API Key 账单和其他设备的 Token 不在统计范围内。请确认 CLI 位于 Homebrew、/usr/local/bin、~/.local/bin、~/.npm-global/bin 或 ~/.bun/bin 中。
 
-点击菜单栏眼镜图标打开总览。百分比表示已使用额度，旁边的倒计时取最近的重置时间。点击服务行查看各窗口详情和七日图表，悬停柱形查看具体数字。⌘R 立即刷新，右上角设置可选手动、5、15、30 或 60 分钟，默认 15 分钟。⌘Q 退出。
+点击菜单栏 H 图标打开总览。百分比表示已使用额度，旁边的倒计时取最近的重置时间。点击服务行查看各窗口详情和七日图表，悬停柱形查看具体数字。⌘R 立即刷新，右上角设置可选手动、5、15、30 或 60 分钟，默认 15 分钟。在设置中点击退出或按 ⌘Q。
 
 ## 数据与隐私
 
@@ -32,6 +32,6 @@
 
 ## 开发
 
-使用带 swift-format 的 Xcode 及 Swift 6 工具链。运行 `make icon` 从 SwiftUI 源码生成应用图标，`make run` 开发，`make format` 格式化，`make check test package` 复现 CI。产物写入 release/。图形登录环境下可运行 `HARNESS_UI=1 make test` 验证面板点击。真实账号测试默认关闭，已登录两个服务的开发者可运行 `HARNESS_LIVE=1 make test`，输出含用量数字，请勿公开原始日志。
+使用带 swift-format 的 Xcode 及 Swift 6 工具链。运行 `make icon` 从 SwiftUI 源码生成应用图标，`make run` 开发，`make format` 格式化，`make check test package` 复现 CI。产物写入 release/。图形登录环境下可运行 `HARNESS_UI=1 make test` 验证面板点击。加上 HARNESS_SHOTS=1 会更新 docs 中的示例截图。同时启用 HARNESS_LIVE=1 时，真实用量截图仅保存到 Git 忽略的 release/screenshots 下。真实账号测试默认关闭，已登录两个服务的开发者可运行 `HARNESS_LIVE=1 make test`，输出含用量数字，请勿公开原始日志。
 
 参见 [贡献指南](CONTRIBUTING.md) 与 [Apache-2.0 许可证](LICENSE)。

@@ -12,3 +12,6 @@ codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/HarnessBar"
 test "$(readlink "$stage/Applications")" = /Applications
 test "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true
+for logo in ../src/App/Logos/*.png; do
+  cmp "$logo" "$app/Contents/Resources/Logos/$(basename "$logo")"
+done

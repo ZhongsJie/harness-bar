@@ -75,7 +75,15 @@ struct Panel: View {
   var body: some View {
     VStack(spacing: 0) {
       ZStack {
-        Identity(refreshing: store.refreshing)
+        VStack(spacing: 3) {
+          Text("订阅用量").font(.system(size: 15, weight: .semibold))
+          if let checked = store.checked {
+            Text("\(checked.formatted(date:.omitted,time:.shortened)) 更新").font(.caption)
+              .foregroundStyle(.secondary)
+          } else {
+            Text("正在识别订阅").font(.caption).foregroundStyle(.secondary)
+          }
+        }
         HStack {
           if store.refreshing {
             ProgressView().controlSize(.small).frame(width: 34, height: 34).lens(Circle())
@@ -90,7 +98,7 @@ struct Panel: View {
             withAnimation(reduced ? nil : .smooth(duration: 0.2)) { preferences.toggle() }
           }.help("刷新设置")
         }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.horizontal, 14)
-      }.padding(.top, 9).padding(.bottom, 6)
+      }.padding(.top, 15).padding(.bottom, 10)
       if preferences {
         Toggle("优先使用 Gemini CLI 订阅", isOn: $store.preferGeminiCLI).disabled(store.refreshing)
           .padding(.top, 12)
@@ -98,6 +106,9 @@ struct Panel: View {
           Text("手动").tag(0)
           ForEach([5, 15, 30, 60], id: \.self) { Text("\($0) 分钟").tag($0) }
         }.padding()
+        Button("退出 Harness Bar") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+          .buttonStyle(.plain)
+          .foregroundStyle(.secondary).padding(.bottom, 12)
         Divider()
       }
       VStack(spacing: 2) {
@@ -120,7 +131,7 @@ struct Panel: View {
         if values.isEmpty {
           Text(store.refreshing ? "正在读取…" : "暂无本地记录").foregroundStyle(.secondary)
         } else {
-          Text("今天").foregroundStyle(.secondary)
+          Text("今日").foregroundStyle(.secondary)
           Amount(count: values.map(\.today).reduce(0, +))
           Text("近 7 天").foregroundStyle(.secondary)
           Amount(count: values.map(\.total).reduce(0, +))
@@ -128,22 +139,15 @@ struct Panel: View {
       }.monospacedDigit().padding(.horizontal, 16).padding(.vertical, 13).lens(Capsule()).padding(
         .horizontal, 12
       ).padding(.top, 5)
-      HStack {
-        if let checked = store.checked {
-          Text("已用比例  ·  上次检查 \(checked.formatted(date:.omitted,time:.shortened))")
-        } else {
-          Text("正在识别本机订阅…")
-        }
-        Spacer()
-        Button("退出") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
-          .buttonStyle(.plain)
-      }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 12)
-    }.frame(width: 402).background(alignment: .top) {
-      RadialGradient(
-        colors: [Color.orange.opacity(0.11), Color.clear], center: .top, startRadius: 4,
-        endRadius: 155
-      ).allowsHitTesting(false)
-    }
+        .padding(.bottom, 12)
+    }.frame(width: 402)
+      .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .overlay(
+        RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
+          .white.opacity(0.16), lineWidth: 0.8
+        ).allowsHitTesting(false)
+      )
+
   }
 }
 
@@ -167,24 +171,22 @@ struct UsageRow: View {
           Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
           Text("重置")
           Spacer()
-          Text(meter.reset?.formatted(date: .abbreviated, time: .shortened) ?? "未提供")
+          Text(
+            meter.reset?.formatted(
+              .dateTime.month().day().hour().minute().locale(Locale(identifier: "zh_CN"))) ?? "未提供")
         }
       }
     }
   }
   var tint: Color {
     agent == .codex
-      ? Color(red: 0.10, green: 0.65, blue: 0.56) : Color(red: 0.47, green: 0.46, blue: 0.94)
+      ? Color(red: 0.38, green: 0.43, blue: 0.96) : Color(red: 0.21, green: 0.56, blue: 0.96)
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Button(action: toggle) {
-        HStack(alignment: .top, spacing: 11) {
-          Image(systemName: agent == .codex ? "terminal" : "sparkle").font(
-            .system(size: 16, weight: .medium)
-          ).foregroundStyle(tint)
-            .frame(width: 28, height: 28).background(
-              tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+        HStack(alignment: .center, spacing: 9) {
+          ProviderLogo(agent: agent)
           VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
               Text(agent.rawValue).font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -228,7 +230,7 @@ struct UsageRow: View {
             .caption
           )
           .foregroundStyle(.secondary)
-        }.padding(12).contentShape(Rectangle())
+        }.padding(.horizontal, 5).padding(.vertical, 13).contentShape(Rectangle())
       }.buttonStyle(.plain).onHover { hover = $0 }
       if expanded {
         VStack(alignment: .leading, spacing: 9) {
@@ -243,13 +245,23 @@ struct UsageRow: View {
           } else {
             Text("近 7 天暂无本地 Token 记录").foregroundStyle(.secondary)
           }
-          Text(
-            agent == .codex
-              ? "数据来自 Codex CLI · 使用 codex login 登录"
-              : report?.geminiCLI == true
-                ? "额度来自 Gemini CLI · 运行 gemini 更新登录。总览显示用量最高的模型。"
-                : "额度来自 Antigravity CLI · 使用 agy login 登录。Token 包含本机 Gemini CLI 和 Antigravity 的 Gemini 记录。"
-          ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          if report?.meters.isEmpty == false {
+            HStack {
+              Text(
+                report?.geminiCLI == true
+                  ? "Gemini CLI" : agent == .codex ? "Codex CLI" : "Antigravity CLI")
+              Spacer()
+              Text("今日  " + (history?.today.formatted() ?? "—") + " Token").monospacedDigit()
+            }.foregroundStyle(.secondary)
+          } else {
+            Text(
+              agent == .codex
+                ? "数据来自 Codex CLI · 使用 codex login 登录"
+                : report?.geminiCLI == true
+                  ? "额度来自 Gemini CLI · 运行 gemini 更新登录。总览显示用量最高的模型。"
+                  : "额度来自 Antigravity CLI · 使用 agy login 登录。Token 包含本机 Gemini CLI 和 Antigravity 的 Gemini 记录。"
+            ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
         }.font(.caption).padding(.horizontal, 14).padding(.bottom, 14).transition(
           reduced ? .identity : .opacity.combined(with: .offset(y: -5)))
       }

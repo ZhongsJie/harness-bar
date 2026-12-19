@@ -79,7 +79,7 @@ struct WeekChart: View {
 extension View {
   func lens<S: InsettableShape>(_ shape: S) -> some View {
     self.background {
-      shape.fill(.primary.opacity(0.055))
+      shape.fill(.primary.opacity(0.05))
         .overlay(
           shape.fill(
             LinearGradient(
@@ -91,33 +91,8 @@ extension View {
           shape.strokeBorder(
             LinearGradient(
               colors: [.white.opacity(0.25), .clear], startPoint: .topLeading,
-              endPoint: .bottomTrailing), lineWidth: 0.8))
-    }
-  }
-}
-
-struct Identity: View {
-  let refreshing: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduced
-  @State private var blink = false
-  @State private var hover = false
-  var body: some View {
-    VStack(spacing: -2) {
-      Mascot(blink: blink).frame(width: 42, height: 42)
-        .rotationEffect(.degrees(hover && !reduced ? -8 : 0))
-        .scaleEffect(hover && !reduced ? 1.08 : 1)
-        .shadow(color: .black.opacity(0.15), radius: 2, y: 2).zIndex(1)
-      Text("Harness Bar").font(.system(size: 13, weight: .semibold, design: .rounded)).padding(
-        .horizontal, 11
-      ).padding(.vertical, 4).lens(Capsule())
-    }.onHover { hover = $0 }.animation(
-      reduced ? nil : .spring(duration: 0.28, bounce: 0.32), value: hover
-    )
-    .onChange(of: refreshing) { old, new in
-      if old && !new && !reduced {
-        blink = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { blink = false }
-      }
+              endPoint: .bottomTrailing), lineWidth: 0.8)
+        ).clipShape(shape)
     }
   }
 }
