@@ -8,7 +8,7 @@ RUST_HOST := $(shell rustc -vV | sed -n 's/^host: //p')
 TAURI_ARCH := $(firstword $(subst -, ,$(RUST_HOST)))
 TAURI_DMG := $(TAURI_DMG_DIR)/Harness Bar_$(TAURI_VERSION)_$(TAURI_ARCH).dmg
 
-.PHONY: help install install-codex-hooks test-codex-hooks test-release-packaging dev web-dev build release release-dmg test frontend-test rust-test typecheck fmt-check clean open-release open-dmg
+.PHONY: help install install-codex-hooks test-codex-hooks test-release-packaging dev web-dev build app dmg test frontend-test rust-test typecheck fmt-check clean
 
 help:
 	@printf "Harness Bar development targets\n"
@@ -20,16 +20,14 @@ help:
 	@printf "  make dev           Run the Tauri menu bar app in development mode\n"
 	@printf "  make web-dev       Run only the Vite frontend dev server\n"
 	@printf "  make build         Type-check and build the frontend\n"
-	@printf "  make release       Build the signed macOS .app and .dmg bundles\n"
-	@printf "  make release-dmg   Rebuild the .dmg from the signed release .app\n"
+	@printf "  make app           Build the signed macOS .app bundle\n"
+	@printf "  make dmg           Build the signed macOS .app bundle and .dmg installer\n"
 	@printf "  make test          Run frontend and Rust tests\n"
 	@printf "  make rust-test     Run Rust tests only\n"
 	@printf "  make frontend-test Run frontend tests only\n"
 	@printf "  make typecheck     Run TypeScript type-check only\n"
 	@printf "  make fmt-check     Check Rust formatting\n"
 	@printf "  make clean         Remove generated build outputs\n"
-	@printf "  make open-release  Open the release app bundle\n"
-	@printf "  make open-dmg      Open the generated dmg bundle\n"
 
 install:
 	npm ci
@@ -53,13 +51,12 @@ web-dev:
 build:
 	npm run build
 
-release:
+app:
 	npm run tauri -- build --bundles app
 	codesign --force --deep --sign - --identifier cn.atomage.harnessbar "$(TAURI_APP)"
 	codesign --verify --deep --strict --verbose=2 "$(TAURI_APP)"
-	$(MAKE) release-dmg
 
-release-dmg:
+dmg: app
 	codesign --verify --deep --strict --verbose=2 "$(TAURI_APP)"
 	mkdir -p "$(TAURI_DMG_DIR)"
 	hdiutil create -volname "Harness Bar" -srcfolder "$(TAURI_APP)" -ov -format UDZO "$(TAURI_DMG)"
@@ -80,9 +77,3 @@ fmt-check:
 
 clean:
 	rm -rf dist target src-tauri/target
-
-open-release:
-	open "$(TAURI_APP)"
-
-open-dmg:
-	open "$(TAURI_DMG_DIR)"/*.dmg

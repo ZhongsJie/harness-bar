@@ -35,6 +35,81 @@ async fn stores_codex_events_once_by_event_id() {
 }
 
 #[tokio::test]
+async fn prunes_data_older_than_seven_days() {
+    let storage = Storage::in_memory().await.expect("storage opens");
+    for raw in [
+        serde_json::json!({
+            "event_id": "evt-old",
+            "event_type": "task.completed",
+            "occurred_at": "2026-07-14T11:59:59Z",
+            "session_id": "session-old"
+        }),
+        serde_json::json!({
+            "event_id": "evt-boundary",
+            "event_type": "task.completed",
+            "occurred_at": "2026-07-15T12:00:00Z",
+            "session_id": "session-boundary"
+        }),
+        serde_json::json!({
+            "event_id": "evt-recent",
+            "event_type": "task.completed",
+            "occurred_at": "2026-07-22T11:00:00Z",
+            "session_id": "session-recent"
+        }),
+    ] {
+        let event = parse_codex_hook_event(&raw).expect("event parses");
+        storage
+            .record_codex_event(&event)
+            .await
+            .expect("event records");
+    }
+    storage
+        .upsert_codex_task_token_usages(
+            "session-old",
+            &[CodexTaskTokenRecord {
+                turn_id: "turn-old".to_owned(),
+                started_at: Utc.with_ymd_and_hms(2026, 7, 14, 11, 0, 0).unwrap(),
+                completed_at: Utc.with_ymd_and_hms(2026, 7, 14, 11, 59, 59).unwrap(),
+                token_count: 100,
+            }],
+        )
+        .await
+        .expect("old token usage records");
+
+    storage
+        .prune_expired_data(Utc.with_ymd_and_hms(2026, 7, 22, 12, 0, 0).unwrap())
+        .await
+        .expect("retention cleanup succeeds");
+
+    let events = storage
+        .list_codex_events("codex", 10)
+        .await
+        .expect("events load");
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.event_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["evt-recent", "evt-boundary"]
+    );
+    assert!(storage
+        .get_codex_session("session-old")
+        .await
+        .expect("old session query succeeds")
+        .is_none());
+    assert!(storage
+        .get_codex_session("session-boundary")
+        .await
+        .expect("boundary session query succeeds")
+        .is_some());
+    assert!(storage
+        .list_codex_task_token_usages("session-old")
+        .await
+        .expect("old token usages load")
+        .is_empty());
+}
+
+#[tokio::test]
 async fn creates_session_from_session_started_event() {
     let storage = Storage::in_memory().await.expect("storage opens");
     let raw = serde_json::json!({

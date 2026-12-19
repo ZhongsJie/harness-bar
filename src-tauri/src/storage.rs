@@ -1,11 +1,13 @@
 use crate::models::{CodexHookEvent, CodexHookEventType};
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
     Row, SqlitePool,
 };
 use std::path::Path;
+
+pub const DATA_RETENTION_DAYS: i64 = 7;
 
 #[derive(Clone)]
 pub struct Storage {
@@ -73,14 +75,30 @@ impl Storage {
     pub async fn open_file(path: impl AsRef<Path>) -> Result<Self> {
         let options = SqliteConnectOptions::new()
             .filename(path.as_ref())
-            .create_if_missing(true);
+            .create_if_missing(true)
+            .pragma("auto_vacuum", "FULL");
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
             .connect_with(options)
             .await?;
         let storage = Self { pool };
+        storage.enable_auto_vacuum().await?;
         storage.migrate().await?;
         Ok(storage)
+    }
+
+    async fn enable_auto_vacuum(&self) -> Result<()> {
+        let mode: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+            .fetch_one(&self.pool)
+            .await?;
+        if mode != 1 {
+            sqlx::query("PRAGMA auto_vacuum = FULL")
+                .execute(&self.pool)
+                .await?;
+            // Existing databases need one rebuild before auto_vacuum takes effect.
+            sqlx::query("VACUUM").execute(&self.pool).await?;
+        }
+        Ok(())
     }
 
     pub async fn migrate(&self) -> Result<()> {
@@ -455,6 +473,28 @@ impl Storage {
         .execute(&self.pool)
         .await?;
 
+        Ok(())
+    }
+
+    pub async fn prune_expired_data(&self, now: DateTime<Utc>) -> Result<()> {
+        let cutoff = (now - Duration::days(DATA_RETENTION_DAYS)).to_rfc3339();
+        let mut transaction = self.pool.begin().await?;
+
+        sqlx::query("DELETE FROM codex_task_token_usages WHERE completed_at < ?")
+            .bind(&cutoff)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM codex_events WHERE occurred_at < ?")
+            .bind(&cutoff)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM codex_sessions WHERE COALESCE(latest_event_at, started_at) < ?")
+            .bind(&cutoff)
+            .execute(&mut *transaction)
+            .await?;
+
+        transaction.commit().await?;
+        sqlx::query("PRAGMA optimize").execute(&self.pool).await?;
         Ok(())
     }
 

@@ -75,7 +75,7 @@ Tauri window APIs, and native UserNotifications integration.
 Clone the repository and install dependencies:
 
 ```bash
-git clone https://github.com/<your-org>/harness-bar.git
+git clone git@github.com:ZhongsJie/harness-bar.git
 cd harness-bar
 make install
 ```
@@ -86,36 +86,30 @@ Run the app in development mode:
 make dev
 ```
 
-Build release `.app` and `.dmg` bundles:
+Build the release `.app` bundle:
 
 ```bash
-make release
+make app
 ```
 
-The release bundles are generated at:
+Build the release `.dmg` installer:
+
+```bash
+make dmg
+```
+
+The release artifacts are generated at:
 
 ```text
 target/release/bundle/macos/Harness Bar.app
 target/release/bundle/dmg/*.dmg
 ```
 
-`make release` also ad-hoc signs and verifies the generated app bundle with the
-stable bundle identifier `cn.atomage.harnessbar`, then creates the `.dmg` from
-that signed app. This is required for macOS to attach notification permissions
-to both direct release launches and DMG-installed copies consistently during
-local release testing.
-
-Open the release app:
-
-```bash
-make open-release
-```
-
-Open the generated dmg:
-
-```bash
-make open-dmg
-```
+`make app` ad-hoc signs and verifies the generated app bundle with the stable
+bundle identifier `cn.atomage.harnessbar`. `make dmg` builds that signed app
+first, then creates the `.dmg` from it. This is required for macOS to attach
+notification permissions to both direct release launches and DMG-installed
+copies consistently during local release testing.
 
 ## First Run Setup
 
@@ -356,7 +350,7 @@ make test-codex-hooks
 - Prefer testing notifications from the bundled `.app`; development runs may
   behave differently depending on how macOS sees the process bundle.
 - If logs show `UNErrorDomain Code=1`, macOS rejected notification access for
-  the current app identity. Rebuild with `make release`, quit old instances,
+  the current app identity. Rebuild with `make app`, quit old instances,
   and launch the newly signed bundle.
 
 ### Hook server unavailable

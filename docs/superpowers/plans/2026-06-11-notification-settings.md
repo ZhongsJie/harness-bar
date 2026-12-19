@@ -932,7 +932,7 @@ Expected: Rust formatting succeeds and Vite build completes.
 Build and run a release app:
 
 ```bash
-make release
+make app
 ```
 
 Launch the generated `.app`, open Settings, and toggle Notifications on.

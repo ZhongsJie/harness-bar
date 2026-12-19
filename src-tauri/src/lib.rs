@@ -15,6 +15,9 @@ pub mod usage;
 
 use tauri::Manager;
 
+const RETENTION_CLEANUP_INTERVAL: std::time::Duration =
+    std::time::Duration::from_secs(24 * 60 * 60);
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -24,8 +27,10 @@ pub fn run() {
             let storage = tauri::async_runtime::block_on(storage::Storage::open_file(
                 app_data_dir.join("harness-bar.sqlite"),
             ))?;
+            tauri::async_runtime::block_on(storage.prune_expired_data(chrono::Utc::now()))?;
             let hook_storage = storage.clone();
             let notification_storage = storage.clone();
+            let retention_storage = storage.clone();
             let hook_app = app.handle().clone();
             let hook_listener = match tauri::async_runtime::block_on(
                 hook_server::bind_hook_listener(hook_server::default_hook_addr()),
@@ -50,6 +55,17 @@ pub fn run() {
                 .await
                 {
                     eprintln!("Codex hook server stopped: {error}");
+                }
+            });
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(RETENTION_CLEANUP_INTERVAL).await;
+                    if let Err(error) = retention_storage
+                        .prune_expired_data(chrono::Utc::now())
+                        .await
+                    {
+                        eprintln!("Harness Bar data retention cleanup failed: {error}");
+                    }
                 }
             });
             app.manage(commands::AppState::new(storage));

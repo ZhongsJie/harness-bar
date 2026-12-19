@@ -1,3 +1,17 @@
 [workspace]
 members = ["src-tauri"]
 resolver = "2"
+
+# Tauri development builds otherwise keep large incremental and debug-info caches
+# under target/debug. The app does not need native debugger symbols in normal use.
+[profile.dev]
+debug = 0
+incremental = false
+
+# Keep the shipped binary and the retained release artifacts compact.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+panic = "abort"
+strip = true

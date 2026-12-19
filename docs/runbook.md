@@ -51,11 +51,10 @@ make install-codex-hooks
 
 Then start a new Codex process and use `/hooks` in the Codex TUI to review and enable the Harness Bar command hooks. Harness Bar must be running while Codex sessions are active. The hook forwarder does not interrupt Codex when delivery fails, but writes diagnostics to `${TMPDIR:-/tmp}/harness-bar-codex-hook.log`. Historical sessions are not backfilled.
 
-Build the release app, dmg installer, and install the current Codex hook
-forwarder:
+Build the release app and dmg installer:
 
 ```bash
-make release
+make dmg
 ```
 
 The release artifacts are written to:
@@ -66,7 +65,7 @@ target/release/bundle/dmg/*.dmg
 ```
 
 The DMG is created from the ad-hoc signed app bundle. If notification
-authorization fails only after installing from the DMG, rerun `make release` and
+authorization fails only after installing from the DMG, rerun `make dmg` and
 verify the mounted DMG app with `codesign --verify --deep --strict`.
 
 For first-run QA from the DMG:

@@ -293,7 +293,7 @@ Notification clicks call the same session activation service as the session list
 
 Manual verification:
 
-1. Run `make release`.
+1. Run `make app`.
 2. Start `target/release/bundle/macos/Harness Bar.app`.
 3. Run Codex in Ghostty and confirm `/hooks` shows the Harness Bar command hooks enabled.
 4. Trigger a `PermissionRequest`; confirm a system notification appears.
