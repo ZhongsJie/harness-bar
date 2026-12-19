@@ -8,10 +8,9 @@ struct HarnessBar: App {
     MenuBarExtra {
       Panel(store: store)
     } label: {
-      Image(
-        systemName: store.reports.values.flatMap(\.meters).contains { $0.used >= 90 }
-          ? "gauge.with.dots.needle.100percent" : "gauge.with.dots.needle.50percent"
-      ).accessibilityLabel("Harness Bar")
+      let warning = store.reports.values.flatMap(\.meters).contains { $0.used >= 90 }
+      Image(nsImage: warning ? Mark.warning : Mark.regular).accessibilityLabel(
+        warning ? "Harness Bar，额度已用超过九成" : "Harness Bar")
     }.menuBarExtraStyle(.window)
   }
 }
@@ -69,25 +68,29 @@ struct HarnessBar: App {
 }
 
 struct Panel: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @ObservedObject var store: Dashboard
   @State private var selected: Agent?
   @State private var preferences = false
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        Text("用量").font(.headline)
-        Text("· 已用比例").foregroundStyle(.secondary)
-        Spacer()
-        if store.refreshing {
-          ProgressView().controlSize(.small)
-        } else {
-          Button("立即刷新", systemImage: "arrow.clockwise", action: store.refresh).keyboardShortcut(
-            "r"
-          ).help("立即刷新")
-        }
-        Button("设置", systemImage: "slider.horizontal.3") { preferences.toggle() }.help("刷新设置")
-      }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(16)
-      Divider()
+      ZStack {
+        Identity(refreshing: store.refreshing)
+        HStack {
+          if store.refreshing {
+            ProgressView().controlSize(.small).frame(width: 34, height: 34).lens(Circle())
+              .accessibilityLabel("刷新中")
+          } else {
+            Button("立即刷新", systemImage: "arrow.clockwise", action: store.refresh).keyboardShortcut(
+              "r"
+            ).help("立即刷新")
+          }
+          Spacer()
+          Button("设置", systemImage: preferences ? "xmark" : "slider.horizontal.3") {
+            withAnimation(reduced ? nil : .smooth(duration: 0.2)) { preferences.toggle() }
+          }.help("刷新设置")
+        }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.horizontal, 14)
+      }.padding(.top, 9).padding(.bottom, 6)
       if preferences {
         Toggle("优先使用 Gemini CLI 订阅", isOn: $store.preferGeminiCLI).disabled(store.refreshing)
           .padding(.top, 12)
@@ -103,36 +106,44 @@ struct Panel: View {
             agent: agent, report: store.reports[agent], history: store.history[agent],
             expanded: selected == agent
           ) {
-            selected = selected == agent ? nil : agent
+            withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
+              selected = selected == agent ? nil : agent
+            }
           }
         }
-      }.padding(6)
-      Divider()
+      }.padding(.horizontal, 7).padding(.vertical, 4)
       HStack {
-        Text("Token").bold()
+        Label("Token", systemImage: "chart.bar.fill").font(
+          .system(size: 13, weight: .semibold, design: .rounded))
         Spacer()
         let values = store.history.values
         if values.isEmpty {
           Text(store.refreshing ? "正在读取…" : "暂无本地记录").foregroundStyle(.secondary)
         } else {
           Text("今天").foregroundStyle(.secondary)
-          Text(compact(values.map(\.today).reduce(0, +)))
+          Amount(count: values.map(\.today).reduce(0, +))
           Text("近 7 天").foregroundStyle(.secondary)
-          Text(compact(values.map(\.total).reduce(0, +)))
+          Amount(count: values.map(\.total).reduce(0, +))
         }
-      }.monospacedDigit().padding(16)
-      Divider()
+      }.monospacedDigit().padding(.horizontal, 16).padding(.vertical, 13).lens(Capsule()).padding(
+        .horizontal, 12
+      ).padding(.top, 5)
       HStack {
         if let checked = store.checked {
-          Text("上次检查 \(checked.formatted(date:.omitted,time:.shortened))")
+          Text("已用比例  ·  上次检查 \(checked.formatted(date:.omitted,time:.shortened))")
         } else {
           Text("正在识别本机订阅…")
         }
         Spacer()
-        Button("退出 Harness Bar") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        Button("退出") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
           .buttonStyle(.plain)
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 12)
-    }.frame(width: 402)
+    }.frame(width: 402).background(alignment: .top) {
+      RadialGradient(
+        colors: [Color.orange.opacity(0.11), Color.clear], center: .top, startRadius: 4,
+        endRadius: 155
+      ).allowsHitTesting(false)
+    }
   }
 }
 
@@ -146,6 +157,7 @@ struct UsageRow: View {
   let history: History?
   let expanded: Bool
   let toggle: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var hover = false
   var meterDetails: some View {
     VStack(spacing: 9) {
@@ -160,7 +172,10 @@ struct UsageRow: View {
       }
     }
   }
-  var tint: Color { agent == .codex ? .teal : .indigo }
+  var tint: Color {
+    agent == .codex
+      ? Color(red: 0.10, green: 0.65, blue: 0.56) : Color(red: 0.47, green: 0.46, blue: 0.94)
+  }
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Button(action: toggle) {
@@ -172,10 +187,14 @@ struct UsageRow: View {
               tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
           VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
-              Text(agent.rawValue).font(.headline)
+              Text(agent.rawValue).font(.system(size: 14, weight: .semibold, design: .rounded))
               if let report, !report.plan.isEmpty {
-                Text("· " + report.plan).foregroundStyle(.secondary).lineLimit(1)
+                Text(report.plan).font(.system(size: 11, weight: .medium)).foregroundStyle(
+                  .secondary
+                ).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 2).background(
+                  .primary.opacity(0.055), in: Capsule())
               }
+              Spacer(minLength: 0)
               if let reset = report?.meters.compactMap(\.reset).min() {
                 TimelineView(.periodic(from: .now, by: 60)) { time in
                   let mins = Int(ceil(reset.timeIntervalSince(time.date) / 60))
@@ -188,15 +207,16 @@ struct UsageRow: View {
               if !report.note.isEmpty {
                 Text(report.note).font(.caption).foregroundStyle(.secondary)
               }
-              HStack(spacing: 14) {
+              HStack(spacing: 16) {
                 ForEach(report.meters.prefix(report.geminiCLI ? 1 : 2)) { meter in
                   HStack(spacing: 6) {
                     Text(meter.label).lineLimit(1).foregroundStyle(.secondary)
-                    ProgressView(value: meter.used, total: 100).tint(
-                      meter.used >= 90 ? .orange : tint
-                    ).frame(width: 57)
+                    QuotaBar(value: meter.used, tint: tint)
                     Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
-                      .monospacedDigit()
+                      .monospacedDigit().contentTransition(
+                        reduced ? .identity : .numericText(value: meter.used)
+                      )
+                      .animation(reduced ? nil : .smooth(duration: 0.32), value: meter.used)
                   }.font(.callout).accessibilityElement(children: .combine)
                 }
               }
@@ -204,9 +224,10 @@ struct UsageRow: View {
               Text("正在获取额度…").foregroundStyle(.secondary).font(.caption)
             }
           }
-          Spacer(minLength: 0)
-          Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
-            .foregroundStyle(.secondary)
+          Image(systemName: "chevron.right").rotationEffect(.degrees(expanded ? 90 : 0)).font(
+            .caption
+          )
+          .foregroundStyle(.secondary)
         }.padding(12).contentShape(Rectangle())
       }.buttonStyle(.plain).onHover { hover = $0 }
       if expanded {
@@ -217,29 +238,10 @@ struct UsageRow: View {
             meterDetails
           }
           Divider()
-          HStack {
-            Text("本地 Token · 近 7 天").bold()
-            Spacer()
-            Text(history?.total.formatted() ?? "暂无记录")
-          }
           if let history {
-            HStack(alignment: .bottom, spacing: 6) {
-              ForEach(-6...0, id: \.self) { offset in
-                let date =
-                  Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()
-                let count = history.days[Calendar.current.startOfDay(for: date)] ?? 0
-                VStack(spacing: 4) {
-                  RoundedRectangle(cornerRadius: 3).fill(
-                    count == 0 ? Color.secondary.opacity(0.2) : tint.opacity(offset == 0 ? 1 : 0.55)
-                  ).frame(
-                    height: max(
-                      2, 40 * CGFloat(count) / CGFloat(max(1, history.days.values.max() ?? 1))))
-                  Text(date, format: .dateTime.day()).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity).help("\(count.formatted()) Token").accessibilityLabel(
-                  "\(date.formatted(date:.abbreviated,time:.omitted))，\(count) Token")
-              }
-            }
-            Text("今天  \(history.today.formatted()) Token")
+            WeekChart(history: history, tint: tint)
+          } else {
+            Text("近 7 天暂无本地 Token 记录").foregroundStyle(.secondary)
           }
           Text(
             agent == .codex
@@ -248,9 +250,11 @@ struct UsageRow: View {
                 ? "额度来自 Gemini CLI · 运行 gemini 更新登录。总览显示用量最高的模型。"
                 : "额度来自 Antigravity CLI · 使用 agy login 登录。Token 包含本机 Gemini CLI 和 Antigravity 的 Gemini 记录。"
           ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.font(.caption).padding(.horizontal, 14).padding(.bottom, 14)
+        }.font(.caption).padding(.horizontal, 14).padding(.bottom, 14).transition(
+          reduced ? .identity : .opacity.combined(with: .offset(y: -5)))
       }
     }.background(
-      Color.primary.opacity(hover || expanded ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 10))
+      Color.primary.opacity(hover || expanded ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 14)
+    ).animation(reduced ? nil : .easeOut(duration: 0.14), value: hover)
   }
 }

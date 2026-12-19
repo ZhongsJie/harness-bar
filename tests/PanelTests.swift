@@ -41,15 +41,27 @@ final class PanelTests: XCTestCase {
       {
         NSApp.sendEvent(up)
       }
-      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.35))
       host.layoutSubtreeIfNeeded()
       window.setContentSize(host.fittingSize)
     }
-    try click(90, 80)
+    try click(90, 112)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
-    try click(90, 80)
+    try click(90, 112)
     XCTAssertEqual(host.fittingSize.height, initial.height)
-    try click(378, 24)
+    try click(371, 40)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
+  }
+}
+
+extension PanelTests {
+  @MainActor func testMenuArtwork() throws {
+    for icon in [Mark.regular, Mark.warning] {
+      XCTAssertTrue(icon.isTemplate)
+      XCTAssertEqual(icon.size, NSSize(width: 20, height: 18))
+    }
+    let normal = try XCTUnwrap(Mark.regular.tiffRepresentation)
+    let alert = try XCTUnwrap(Mark.warning.tiffRepresentation)
+    XCTAssertNotEqual(normal, alert)
   }
 }
