@@ -4,14 +4,14 @@ enum Mark {
   static func template(warning: Bool) -> NSImage {
     let image = NSImage(size: NSSize(width: 20, height: 18), flipped: true) { _ in
       NSColor.black.setFill()
-      for (x, y, w, h) in [(2, 2, 3.5, 14), (8.25, 6, 3.5, 6), (14.5, 2, 3.5, warning ? 9 : 14)]
+      for (x, y, w, h) in [(2.5, 2, 2.5, 14), (8.75, 6, 2.5, 6), (15, 2, 2.5, warning ? 9 : 14)]
         as [(CGFloat, CGFloat, CGFloat, CGFloat)]
       {
         NSBezierPath(
-          roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: 1.75, yRadius: 1.75
+          roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: w / 2, yRadius: w / 2
         ).fill()
       }
-      if warning { NSBezierPath(ovalIn: NSRect(x: 14.5, y: 12.5, width: 3.5, height: 3.5)).fill() }
+      if warning { NSBezierPath(ovalIn: NSRect(x: 15, y: 13.5, width: 2.5, height: 2.5)).fill() }
       return true
     }
     image.isTemplate = true
@@ -23,11 +23,18 @@ enum Mark {
 
 struct Monogram: View {
   var body: some View {
-    HStack(spacing: 72) {
-      ForEach(0..<3) { index in
-        Capsule().fill(
-          LinearGradient(colors: [.white, Color(white: 0.76)], startPoint: .top, endPoint: .bottom)
-        ).frame(width: 128, height: index == 1 ? 218 : 520)
+    LinearGradient(
+      colors: [
+        Color(red: 0.56, green: 0.24, blue: 0.98),
+        Color(red: 0.24, green: 0.36, blue: 0.98),
+        Color(red: 0.04, green: 0.59, blue: 0.94),
+        Color(red: 0.00, green: 0.75, blue: 0.70),
+      ], startPoint: UnitPoint(x: 0, y: 0.24), endPoint: UnitPoint(x: 1, y: 0.76)
+    ).frame(width: 492, height: 520).mask {
+      HStack(spacing: 108) {
+        ForEach(0..<3) { index in
+          Capsule().frame(width: 92, height: index == 1 ? 218 : 520)
+        }
       }
     }
   }

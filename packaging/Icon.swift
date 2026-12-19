@@ -5,18 +5,14 @@ struct Icon {
   @MainActor static func main() throws {
     let view = ZStack {
       RoundedRectangle(cornerRadius: 190, style: .continuous)
-        .fill(
-          LinearGradient(
-            colors: [Color(white: 0.27), Color(white: 0.065)], startPoint: .topLeading,
-            endPoint: .bottomTrailing)
-        )
+        .fill(.white)
         .overlay(
-          RoundedRectangle(cornerRadius: 190, style: .continuous).stroke(
-            .white.opacity(0.22), lineWidth: 5)
+          RoundedRectangle(cornerRadius: 190, style: .continuous)
+            .strokeBorder(.black.opacity(0.09), lineWidth: 4)
         )
-        .frame(width: 826, height: 826).shadow(color: .black.opacity(0.24), radius: 20, y: 19)
-      Monogram().frame(width: 660, height: 660).shadow(
-        color: .black.opacity(0.35), radius: 15, y: 24)
+        .frame(width: 826, height: 826).shadow(color: .black.opacity(0.19), radius: 20, y: 18)
+      Monogram().frame(width: 660, height: 660)
+        .shadow(color: .indigo.opacity(0.15), radius: 12, y: 10)
     }.frame(width: 1024, height: 1024)
     let renderer = ImageRenderer(content: view)
     for size in [16, 32, 128, 256, 512] {
