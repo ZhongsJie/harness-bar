@@ -21,6 +21,13 @@ final class PanelTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
       }
       XCTAssertFalse(store.refreshing)
+      for (client, history) in store.local.histories where history.total > 0 {
+        print(client.rawValue, history.today, history.total)
+      }
+      for (agent, history) in store.history { print(agent.rawValue, history.today, history.total) }
+      print(
+        "Combined", store.counted.map(\.today).reduce(0, +), store.counted.map(\.total).reduce(0, +)
+      )
       for agent in Agent.allCases {
         XCTAssertFalse(try XCTUnwrap(store.reports[agent]).meters.isEmpty)
       }
@@ -99,6 +106,11 @@ final class PanelTests: XCTestCase {
     try save("details", dark: true)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
     try click(90, 94)
+    XCTAssertEqual(host.fittingSize.height, initial.height)
+    try click(90, initial.height - 32)
+    XCTAssertGreaterThan(host.fittingSize.height, initial.height)
+    if live { try save("agents", dark: true) }
+    try click(90, host.fittingSize.height - 32)
     XCTAssertEqual(host.fittingSize.height, initial.height)
     try click(371, 32)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)

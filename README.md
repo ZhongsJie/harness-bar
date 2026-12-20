@@ -1,6 +1,6 @@
 # Harness Bar
 
-在 macOS 菜单栏查看 Codex 和 Gemini 的订阅额度、下次重置时间与本机 Token 用量。使用 SwiftUI、Foundation 和系统菜单栏组件，无第三方 Swift 包。支持 macOS 14 及以上。
+在 macOS 菜单栏查看 Codex 和 Gemini 的订阅额度、下次重置时间与多 Agent 的本机 Token 用量。使用 SwiftUI、Foundation 和系统菜单栏组件，无第三方 Swift 包。支持 macOS 14 及以上。
 
 <img src="docs/overview.png" width="380" alt="浅色用量总览示例"> <img src="docs/details.png" width="380" alt="深色七日用量示例">
 
@@ -26,11 +26,15 @@
 
 点击菜单栏 H 图标打开总览。百分比表示已使用额度，旁边的倒计时取最近的重置时间。点击服务行查看各窗口详情和七日图表，悬停柱形查看具体数字。⌘R 立即刷新，右上角设置可选手动、5、15、30 或 60 分钟，默认 15 分钟。在设置中点击退出或按 ⌘Q。
 
+## 全部 Agent
+
+点击底部 Token 栏查看按客户端汇总的今日与七日统计。支持 Claude Code、WorkBuddy、Pi、AtomCode、DeepSeek Harness、OpenCode 和 Hermes 等本地记录。详见[数据源与统计口径](docs/agents.md)。
+
 ## 数据与隐私
 
 - Codex 和 agy 由本机 CLI 自行处理登录和联网。Gemini CLI 路径只使用 ~/.gemini/oauth_creds.json 中有效的访问令牌，向 cloudcode-pa.googleapis.com 请求 loadCodeAssist 和 retrieveUserQuota，不刷新或改写凭据。该接口随客户端版本可能变化。
 - 统计本地时区今天及前六天。Codex 汇总 ~/.codex/sessions 与 archived_sessions 下的 last_token_usage，跳过连续重复累计值。Gemini 汇总 ~/.gemini/tmp 的聊天记录以及 ~/.gemini/antigravity-cli/brain 的 Gemini 步骤输入、输出，不额外累加缓存读取。统计跨本机账号，可能受日志清理、复制、分叉或格式变化影响。
-- 解析日志时会在本机读取包含对话的文件，只在内存缓存按日计数。应用不上传对话、不开本地端口、不安装 Hook，不需要辅助功能权限。偏好保存在 macOS 用户默认设置中。
+- 解析日志时会在本机读取包含对话的文件，只在内存缓存计数和去重所需的元数据。应用不上传对话、不开本地端口、不安装 Hook，不需要辅助功能权限。偏好保存在 macOS 用户默认设置中。
 
 ## 开发
 

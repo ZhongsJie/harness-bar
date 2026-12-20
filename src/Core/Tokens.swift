@@ -115,10 +115,20 @@ public actor Ledger {
       consume(bytes)
     } else {
       let marker = Data("token_count".utf8)
+      let metadata = Data("session_meta".utf8)
       var start = bytes.startIndex
       while start < bytes.endIndex {
         let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
         let line = bytes[start..<end]
+        if codex, line.range(of: metadata) != nil,
+          let row = try? JSONSerialization.jsonObject(with: line) as? Object,
+          row["type"] as? String == "session_meta", let payload = row["payload"] as? Object,
+          let origin = payload["originator"] as? String,
+          ["orca", "cc-switch", "cc switch", "open-design", "open design", "claude-code-router"]
+            .contains(origin.lowercased())
+        {
+          return [:]
+        }
         if !codex || line.range(of: marker) != nil { consume(line) }
         start = end + 1
       }

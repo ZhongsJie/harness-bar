@@ -38,3 +38,10 @@
 "%@ not found · Expand for setup" = "未找到 %@ · 展开查看登录说明";
 "Cannot read %@ · Check version and sign-in" = "无法读取 %@ · 检查版本和登录状态";
 "Check your network or run %@ login" = "查询失败 · 检查网络或运行 %@ login";
+"All agents" = "全部 Agent";
+"Local tokens" = "本机 Token";
+"No records in the last 7 days" = "近 7 天未发现用量记录";
+"Incomplete · check access or zstd" = "数据不完整 · 检查读取权限或 zstd";
+"Grouped by session start" = "按会话开始日期统计";
+"Show subscriptions" = "返回订阅总览";
+"Show tokens by agent" = "查看各 Agent 的 Token 用量";

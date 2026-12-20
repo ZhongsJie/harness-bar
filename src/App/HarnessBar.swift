@@ -35,6 +35,9 @@ struct HarnessBar: App {
     }
   }
   private let ledger = Ledger()
+  private let additional = LocalLedger()
+  @Published var local = LocalUsage()
+  var counted: [History] { Array(history.values) + local.histories.values.filter { $0.total > 0 } }
   private var timer: Timer?
   init(start: Bool = true) {
     guard start else { return }
@@ -56,13 +59,14 @@ struct HarnessBar: App {
     Task {
       let prefer = preferGeminiCLI
       async let counts = ledger.read()
+      async let extra = additional.read()
       await withTaskGroup(of: (Agent, Report).self) { group in
         for agent in Agent.allCases {
           group.addTask { (agent, await agent.fetch(preferGeminiCLI: prefer)) }
         }
         for await (agent, result) in group { reports[agent] = result }
       }
-      history = await counts
+      (history, local) = await (counts, extra)
       checked = Date()
       refreshing = false
     }
@@ -76,11 +80,13 @@ struct Panel: View {
   @ObservedObject var store: Dashboard
   @State private var selected: Agent?
   @State private var preferences = false
+  @State private var breakdown = false
   var body: some View {
     VStack(spacing: 0) {
       ZStack {
         VStack(spacing: 3) {
-          Text(strings("Usage")).font(.system(size: 15, weight: .semibold))
+          Text(strings(breakdown ? "All agents" : "Usage")).font(
+            .system(size: 15, weight: .semibold))
           if let checked = store.checked {
             Text(strings("Updated %@", checked.formatted(.dateTime.hour().minute().locale(locale))))
               .font(.caption)
@@ -101,7 +107,11 @@ struct Panel: View {
           }
           Spacer()
           Button(strings("Settings"), systemImage: preferences ? "xmark" : "slider.horizontal.3") {
-            withAnimation(reduced ? nil : .smooth(duration: 0.2)) { preferences.toggle() }
+            withAnimation(reduced ? nil : .smooth(duration: 0.2)) {
+              preferences.toggle()
+              breakdown = false
+              selected = nil
+            }
           }.help(strings("Refresh settings"))
         }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.horizontal, 14)
       }.padding(.top, 15).padding(.bottom, 10)
@@ -120,38 +130,52 @@ struct Panel: View {
           .foregroundStyle(.secondary).padding(.bottom, 12)
         Divider()
       }
-      VStack(spacing: 2) {
-        ForEach(Agent.allCases) { agent in
-          UsageRow(
-            agent: agent, report: store.reports[agent], history: store.history[agent],
-            expanded: selected == agent
-          ) {
-            withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
-              selected = selected == agent ? nil : agent
+      if breakdown {
+        Breakdown(store: store)
+      } else {
+        VStack(spacing: 2) {
+          ForEach(Agent.allCases) { agent in
+            UsageRow(
+              agent: agent, report: store.reports[agent], history: store.history[agent],
+              expanded: selected == agent
+            ) {
+              withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
+                selected = selected == agent ? nil : agent
+              }
             }
           }
+        }.padding(.horizontal, 7).padding(.vertical, 4)
+      }
+      Button {
+        withAnimation(reduced ? nil : .smooth(duration: 0.2)) {
+          breakdown.toggle()
+          preferences = false
+          selected = nil
         }
-      }.padding(.horizontal, 7).padding(.vertical, 4)
-      HStack {
-        Label(strings("Tokens"), systemImage: "chart.bar.fill").font(
-          .system(size: 13, weight: .semibold, design: .rounded))
-        Spacer()
-        let values = store.history.values
-        if values.isEmpty {
-          Text(store.refreshing ? strings("Reading…") : strings("No local activity"))
+      } label: {
+        HStack(spacing: 6) {
+          Label(strings("Tokens"), systemImage: "chart.bar.fill").font(
+            .system(size: 13, weight: .semibold, design: .rounded))
+          Spacer()
+          let values = store.counted
+          if values.isEmpty {
+            Text(store.refreshing ? strings("Reading…") : strings("No local activity"))
+              .foregroundStyle(.secondary)
+          } else {
+            Text(strings("Today")).foregroundStyle(.secondary)
+            Amount(count: values.map(\.today).reduce(0, +))
+            Text(strings("7 days")).foregroundStyle(.secondary)
+            Amount(count: values.map(\.total).reduce(0, +))
+          }
+          Image(systemName: breakdown ? "chevron.up" : "chevron.down").font(.caption)
             .foregroundStyle(.secondary)
-        } else {
-          Text(strings("Today")).foregroundStyle(.secondary)
-          Amount(count: values.map(\.today).reduce(0, +))
-          Text(strings("7 days")).foregroundStyle(.secondary)
-          Amount(count: values.map(\.total).reduce(0, +))
-        }
-      }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 16).padding(
-        .vertical, 13
-      ).lens(Capsule()).padding(
-        .horizontal, 12
-      ).padding(.top, 5)
-        .padding(.bottom, 12)
+        }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 16).padding(
+          .vertical, 13
+        ).lens(Capsule()).padding(
+          .horizontal, 12
+        ).padding(.top, 5)
+          .padding(.bottom, 12)
+      }.buttonStyle(.plain).help(strings(breakdown ? "Show subscriptions" : "Show tokens by agent"))
     }.frame(width: 402)
       .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
       .overlay(

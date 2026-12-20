@@ -38,3 +38,10 @@
 "%@ not found · Expand for setup" = "%@ not found · Expand for setup";
 "Cannot read %@ · Check version and sign-in" = "Cannot read %@ · Check version and sign-in";
 "Check your network or run %@ login" = "Check your network or run %@ login";
+"All agents" = "All agents";
+"Local tokens" = "Local tokens";
+"No records in the last 7 days" = "No records in the last 7 days";
+"Incomplete · check access or zstd" = "Incomplete · check access or zstd";
+"Grouped by session start" = "Grouped by session start";
+"Show subscriptions" = "Show subscriptions";
+"Show tokens by agent" = "Show tokens by agent";

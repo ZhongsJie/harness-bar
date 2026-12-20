@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ProviderLogo: View {
   let agent: Agent
+  var size: CGFloat = 42
   @Environment(\.colorScheme) private var scheme
   private static func load(_ name: String) -> NSImage? {
     let path = "Logos/" + name + ".png"
@@ -26,7 +27,7 @@ struct ProviderLogo: View {
   var body: some View {
     if let icon = Self.artwork(agent, dark: scheme == .dark) {
       Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit().frame(
-        width: 42, height: 42
+        width: size, height: size
       ).accessibilityHidden(true)
     }
   }
