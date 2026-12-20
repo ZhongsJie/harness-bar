@@ -81,6 +81,37 @@ struct Panel: View {
   @State private var selected: Agent?
   @State private var preferences = false
   @State private var breakdown = false
+  private var subscriptions: some View {
+    VStack(spacing: 0) {
+      if preferences {
+        Toggle(strings("Prefer Gemini CLI subscription"), isOn: $store.preferGeminiCLI).disabled(
+          store.refreshing
+        )
+        .padding(.top, 12)
+        Picker(strings("Auto-refresh"), selection: $store.interval) {
+          Text(strings("Manual")).tag(0)
+          ForEach([5, 15, 30, 60], id: \.self) { Text(strings("%@ min", String($0))).tag($0) }
+        }.padding()
+        Button(strings("Quit Harness Bar")) { NSApplication.shared.terminate(nil) }
+          .keyboardShortcut("q")
+          .buttonStyle(.plain)
+          .foregroundStyle(.secondary).padding(.bottom, 12)
+        Divider()
+      }
+      VStack(spacing: 2) {
+        ForEach(Agent.allCases) { agent in
+          UsageRow(
+            agent: agent, report: store.reports[agent], history: store.history[agent],
+            expanded: selected == agent
+          ) {
+            withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
+              selected = selected == agent ? nil : agent
+            }
+          }
+        }
+      }.padding(.horizontal, 7).padding(.vertical, 4)
+    }
+  }
   var body: some View {
     VStack(spacing: 0) {
       ZStack {
@@ -114,37 +145,15 @@ struct Panel: View {
             }
           }.help(strings("Refresh settings"))
         }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.horizontal, 14)
-      }.padding(.top, 15).padding(.bottom, 10)
-      if preferences {
-        Toggle(strings("Prefer Gemini CLI subscription"), isOn: $store.preferGeminiCLI).disabled(
-          store.refreshing
-        )
-        .padding(.top, 12)
-        Picker(strings("Auto-refresh"), selection: $store.interval) {
-          Text(strings("Manual")).tag(0)
-          ForEach([5, 15, 30, 60], id: \.self) { Text(strings("%@ min", String($0))).tag($0) }
-        }.padding()
-        Button(strings("Quit Harness Bar")) { NSApplication.shared.terminate(nil) }
-          .keyboardShortcut("q")
-          .buttonStyle(.plain)
-          .foregroundStyle(.secondary).padding(.bottom, 12)
-        Divider()
-      }
+      }.fixedSize(horizontal: false, vertical: true).padding(.top, 15).padding(.bottom, 10)
       if breakdown {
         Breakdown(store: store)
       } else {
-        VStack(spacing: 2) {
-          ForEach(Agent.allCases) { agent in
-            UsageRow(
-              agent: agent, report: store.reports[agent], history: store.history[agent],
-              expanded: selected == agent
-            ) {
-              withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
-                selected = selected == agent ? nil : agent
-              }
-            }
-          }
-        }.padding(.horizontal, 7).padding(.vertical, 4)
+        // MenuBarExtra can keep the previous window height during navigation.
+        ViewThatFits(in: .vertical) {
+          subscriptions
+          ScrollView { subscriptions }
+        }.frame(maxHeight: 340, alignment: .top)
       }
       Button {
         withAnimation(reduced ? nil : .smooth(duration: 0.2)) {
@@ -175,7 +184,8 @@ struct Panel: View {
           .horizontal, 12
         ).padding(.top, 5)
           .padding(.bottom, 12)
-      }.buttonStyle(.plain).help(strings(breakdown ? "Show subscriptions" : "Show tokens by agent"))
+      }.fixedSize(horizontal: false, vertical: true).buttonStyle(.plain).help(
+        strings(breakdown ? "Show subscriptions" : "Show tokens by agent"))
     }.frame(width: 402)
       .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
       .overlay(
@@ -273,11 +283,7 @@ struct UsageRow: View {
       }.buttonStyle(.plain).onHover { hover = $0 }
       if expanded {
         VStack(alignment: .leading, spacing: 9) {
-          if (report?.meters.count ?? 0) > 3 {
-            ScrollView { meterDetails }.frame(height: 94)
-          } else {
-            meterDetails
-          }
+          meterDetails
           Divider()
           if let history {
             WeekChart(history: history, tint: tint)

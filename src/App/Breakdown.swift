@@ -24,8 +24,10 @@ struct Breakdown: View {
       HStack {
         Text(strings("Local tokens"))
         Spacer()
-        Text(strings("Today")).frame(width: 78, alignment: .trailing)
-        Text(strings("7 days")).frame(width: 82, alignment: .trailing)
+        Text(strings("Today")).lineLimit(1).minimumScaleFactor(0.8).frame(
+          width: 78, alignment: .trailing)
+        Text(strings("7 days")).lineLimit(1).minimumScaleFactor(0.8).frame(
+          width: 82, alignment: .trailing)
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
       ScrollView {
         VStack(spacing: 2) {
@@ -42,7 +44,7 @@ struct Breakdown: View {
           section(
             "Incomplete · check access or zstd", store.local.unavailable.map(\.rawValue).sorted())
         }.padding(.bottom, 4)
-      }.frame(height: 298)
+      }.frame(minHeight: 0, idealHeight: 238, maxHeight: 238)
     }.padding(.horizontal, 12)
   }
   @ViewBuilder private func section(_ key: String, _ names: [String]) -> some View {
@@ -75,8 +77,10 @@ struct Breakdown: View {
           Text(title).fontWeight(.medium).lineLimit(1)
           Spacer(minLength: 0)
           if let history {
-            Amount(count: history.today).frame(width: 78, alignment: .trailing)
-            Amount(count: history.total).frame(width: 82, alignment: .trailing)
+            Amount(count: history.today).lineLimit(1).minimumScaleFactor(0.8).frame(
+              width: 78, alignment: .trailing)
+            Amount(count: history.total).lineLimit(1).minimumScaleFactor(0.8).frame(
+              width: 82, alignment: .trailing)
           } else {
             Text(strings("No local activity")).foregroundStyle(.secondary)
           }

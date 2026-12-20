@@ -64,6 +64,7 @@ final class PanelTests: XCTestCase {
     window.makeKeyAndOrderFront(nil)
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     defer { window.orderOut(nil) }
+    var constrained = false
     func click(_ x: CGFloat, _ y: CGFloat) throws {
       let point = NSPoint(x: x, y: window.frame.height - y)
       func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
@@ -83,7 +84,7 @@ final class PanelTests: XCTestCase {
       }
       RunLoop.main.run(until: Date().addingTimeInterval(0.35))
       host.layoutSubtreeIfNeeded()
-      window.setContentSize(host.fittingSize)
+      if !constrained { window.setContentSize(host.fittingSize) }
     }
     func save(_ name: String, dark: Bool) throws {
       guard capture else { return }
@@ -109,7 +110,34 @@ final class PanelTests: XCTestCase {
     XCTAssertEqual(host.fittingSize.height, initial.height)
     try click(90, initial.height - 32)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
-    if live { try save("agents", dark: true) }
+    if language != nil || live { try save("agents", dark: true) }
+    // Reproduce the menu window in the clipping report without resizing it after clicks.
+    constrained = true
+    window.setContentSize(NSSize(width: 402, height: 378))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+    XCTAssertEqual(host.bounds.height, 378)
+    if language != nil { try save("menu", dark: true) }
+    try click(90, 106)
+    if language != nil { try save("agent-chart", dark: false) }
+    try click(90, 346)
+    XCTAssertEqual(host.fittingSize.height, initial.height)
+    try click(371, 32)
+    XCTAssertGreaterThan(host.fittingSize.height, initial.height)
+    if language != nil { try save("settings", dark: false) }
+    try click(371, 32)
+    XCTAssertEqual(host.fittingSize.height, initial.height)
+    window.setContentSize(initial)
+    try click(90, 94)
+    XCTAssertEqual(host.bounds.size, initial)
+    XCTAssertGreaterThan(host.fittingSize.height, initial.height)
+    if language != nil { try save("compact-details", dark: true) }
+    try click(90, initial.height - 32)
+    if language != nil { try save("compact-agents", dark: false) }
+    try click(90, initial.height - 32)
+    XCTAssertEqual(host.fittingSize.height, initial.height)
+    constrained = false
+    window.setContentSize(initial)
+    try click(90, initial.height - 32)
     try click(90, host.fittingSize.height - 32)
     XCTAssertEqual(host.fittingSize.height, initial.height)
     try click(371, 32)
