@@ -72,16 +72,7 @@ struct Breakdown: View {
         withAnimation(reduced ? nil : .smooth(duration: 0.18)) { focus = active ? nil : title }
       } label: {
         HStack {
-          if let agent {
-            ProviderLogo(brand: .subscription(agent, report: store.reports[agent]), size: 22)
-          } else if client == .claude || client == .agy {
-            ProviderLogo(brand: client == .claude ? .claude : .antigravity, size: 22)
-          } else if let app = client?.app,
-            FileManager.default.fileExists(atPath: "/Applications/" + app + ".app")
-          {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: "/Applications/" + app + ".app"))
-              .resizable().frame(width: 28, height: 28)
-          }
+          TokenIcon(agent: agent, report: agent.flatMap { store.reports[$0] }, client: client)
           Text(title).fontWeight(.medium).lineLimit(1)
           Spacer(minLength: 0)
           if let history {

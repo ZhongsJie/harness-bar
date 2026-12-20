@@ -176,6 +176,31 @@ final class PanelTests: XCTestCase {
 }
 
 extension PanelTests {
+  @MainActor func testTokenIconSizes() throws {
+    guard ProcessInfo.processInfo.environment["HARNESS_UI"] == "1" else {
+      throw XCTSkip("Requires a graphical login session")
+    }
+    _ = NSApplication.shared
+    let icons =
+      Agent.allCases.map { TokenIcon(agent: $0, report: nil, client: nil) }
+      + Client.allCases.map { TokenIcon(agent: nil, report: nil, client: $0) }
+    for icon in icons {
+      let renderer = ImageRenderer(content: icon)
+      renderer.scale = 2
+      let image = try XCTUnwrap(renderer.cgImage)
+      XCTAssertEqual(image.width, 44)
+      XCTAssertEqual(image.height, 44)
+    }
+    let padded = NSImage(size: NSSize(width: 128, height: 128), flipped: false) { _ in
+      NSColor.red.setFill()
+      NSRect(x: 14, y: 14, width: 100, height: 100).fill()
+      return true
+    }
+    let trimmed = try XCTUnwrap(TokenIcon.trimmed(padded))
+    XCTAssertEqual(trimmed.width, 100)
+    XCTAssertEqual(trimmed.height, 100)
+  }
+
   @MainActor func testMenuArtwork() throws {
     for brand in ProviderLogo.Brand.allCases { XCTAssertNotNil(ProviderLogo.artwork[brand]) }
     XCTAssertEqual(ProviderLogo.Brand.subscription(.codex, report: nil), .openai)
