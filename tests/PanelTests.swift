@@ -10,8 +10,19 @@ final class PanelTests: XCTestCase {
       throw XCTSkip("Requires a graphical login session")
     }
     _ = NSApplication.shared
-    let store = Dashboard(start: false)
     let env = ProcessInfo.processInfo.environment
+    let defaults = UserDefaults.standard
+    let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+    if env["HARNESS_PREFER_GEMINI"] == "1" {
+      defaults.setVolatileDomain(
+        arguments.merging(["geminiCLI": true]) { _, new in new },
+        forName: UserDefaults.argumentDomain)
+    }
+    let store = Dashboard(start: false)
+    if env["HARNESS_PREFER_GEMINI"] == "1" {
+      defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+      XCTAssertTrue(store.preferGeminiCLI)
+    }
     let capture = env["HARNESS_SHOTS"] == "1"
     let live = capture && env["HARNESS_LIVE"] == "1"
     if live {
