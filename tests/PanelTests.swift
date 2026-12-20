@@ -60,6 +60,12 @@ final class PanelTests: XCTestCase {
     host.layoutSubtreeIfNeeded()
     let initial = host.fittingSize
     XCTAssertEqual(initial.width, 402)
+    let probe = NSHostingController(rootView: host.rootView)
+    func assertMinimumHeight() {
+      let minimum = probe.sizeThatFits(in: NSSize(width: 402, height: 0))
+      XCTAssertGreaterThanOrEqual(minimum.height, 260)
+    }
+    assertMinimumHeight()
     window.alphaValue = 0.01
     window.makeKeyAndOrderFront(nil)
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))

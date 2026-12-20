@@ -44,7 +44,7 @@ struct Breakdown: View {
           section(
             "Incomplete · check access or zstd", store.local.unavailable.map(\.rawValue).sorted())
         }.padding(.bottom, 4)
-      }.frame(minHeight: 0, idealHeight: 238, maxHeight: 238)
+      }.frame(minHeight: 124, idealHeight: 238, maxHeight: 238)
     }.padding(.horizontal, 12)
   }
   @ViewBuilder private func section(_ key: String, _ names: [String]) -> some View {

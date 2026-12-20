@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | Codex | 安装 Codex CLI，运行 `codex login` 并使用 ChatGPT 登录 | 通过 app-server 查询套餐和限额窗口 |
 | Gemini · Antigravity | 安装支持 `agy usage --json` 的 Antigravity CLI 并运行 `agy login` | 获取 Gemini 模型组的 5 小时和每周额度。接口未提供套餐名时显示 Antigravity |
-| Gemini CLI | 运行 `gemini` 并用 Google 账号登录 | 当 agy 不可用或设置中优先选择 Gemini CLI 时，读取 Code Assist 套餐和各模型额度。登录过期时重新运行 gemini |
+| Gemini CLI | 运行 `gemini` 并用 Google 账号登录 | 当 agy 不可用或设置中优先选择 Gemini CLI 时，读取 Code Assist 套餐和各模型额度。优先使用 Gemini CLI 但未取得额度时，回退到 agy 并显示其套餐。重新运行 gemini 可恢复登录 |
 
 不同客户端可能登录不同账号，Google 两种来源的额度单独展示。通用网页订阅、API Key 账单和其他设备的 Token 不在统计范围内。请确认 CLI 位于 Homebrew、/usr/local/bin、~/.local/bin、~/.npm-global/bin 或 ~/.bun/bin 中。
 

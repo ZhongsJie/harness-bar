@@ -75,7 +75,12 @@ public enum Agent: String, CaseIterable, Identifiable {
   public var id: String { rawValue }
   public var command: String { self == .codex ? "codex" : "agy" }
   public func fetch(preferGeminiCLI: Bool = false) async -> Report {
-    if self == .gemini && preferGeminiCLI { return await GoogleSession.fetch() }
+    if self == .gemini && preferGeminiCLI {
+      let preferred = await GoogleSession.fetch()
+      guard preferred.meters.isEmpty else { return preferred }
+      let alternative = await Task.detached(priority: .utility) { self.readCLI() }.value
+      return alternative.meters.isEmpty ? preferred : alternative
+    }
     let report = await Task.detached(priority: .utility) { self.readCLI() }.value
     if self == .gemini && report.meters.isEmpty {
       let alternative = await GoogleSession.fetch()

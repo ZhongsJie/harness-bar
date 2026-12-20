@@ -154,7 +154,9 @@ struct Panel: View {
         ViewThatFits(in: .vertical) {
           subscriptions
           ScrollView { subscriptions }
-        }.frame(maxHeight: 340, alignment: .top)
+        }
+        // MenuBarExtra may request the minimum size. A ScrollView alone permits zero.
+        .frame(minHeight: 146, maxHeight: 340, alignment: .top)
       }
       Button {
         withAnimation(reduced ? nil : .smooth(duration: 0.2)) {
