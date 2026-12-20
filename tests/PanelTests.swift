@@ -173,3 +173,40 @@ extension PanelTests {
     XCTAssertEqual(chinese("%@ not found · Expand for setup", "agy"), "未找到 agy · 展开查看登录说明")
   }
 }
+
+extension PanelTests {
+  @MainActor func testStatusMenu() throws {
+    guard ProcessInfo.processInfo.environment["HARNESS_UI"] == "1" else {
+      throw XCTSkip("Requires a graphical login session")
+    }
+    _ = NSApplication.shared
+    let item = NSStatusBar.system.statusItem(withLength: 30)
+    defer { NSStatusBar.system.removeStatusItem(item) }
+    let window = try XCTUnwrap(item.button?.window)
+    func click(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = [], in target: NSWindow)
+      throws -> Bool
+    {
+      let event = try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: type, location: NSPoint(x: 10, y: 10), modifierFlags: flags,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+      return StatusMenu.isContextClick(event)
+    }
+    XCTAssertTrue(try click(.rightMouseDown, in: window))
+    XCTAssertTrue(try click(.leftMouseDown, .control, in: window))
+    XCTAssertFalse(try click(.leftMouseDown, in: window))
+    let panel = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 402, height: 378), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    XCTAssertFalse(try click(.rightMouseDown, in: panel))
+    for (language, title) in [("en", "Quit Harness Bar"), ("zh-Hans", "退出 Harness Bar")] {
+      let menu = StatusMenu.menu(locale: Locale(identifier: language))
+      let quit = try XCTUnwrap(menu.items.first)
+      XCTAssertEqual(quit.title, title)
+      XCTAssertTrue(quit.target === NSApp)
+      XCTAssertEqual(quit.action, #selector(NSApplication.terminate(_:)))
+      XCTAssertEqual(quit.keyEquivalent, "q")
+    }
+  }
+}

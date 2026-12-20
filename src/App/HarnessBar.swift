@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct HarnessBar: App {
+  @NSApplicationDelegateAdaptor(StatusMenu.self) private var statusMenu
   @Environment(\.locale) private var locale
   private var strings: Strings { Strings(locale) }
   @StateObject private var store = Dashboard()
