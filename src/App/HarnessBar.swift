@@ -185,7 +185,7 @@ struct UsageRow: View {
     VStack(alignment: .leading, spacing: 0) {
       Button(action: toggle) {
         HStack(alignment: .center, spacing: 9) {
-          ProviderLogo(agent: agent)
+          ProviderLogo(brand: .subscription(agent, report: report))
           VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
               Text(agent.rawValue).font(.system(size: 14, weight: .semibold, design: .rounded))

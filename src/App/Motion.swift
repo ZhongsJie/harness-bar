@@ -124,10 +124,10 @@ struct PanelSurface: ViewModifier {
         LinearGradient(
           colors: dark
             ? [
-              .white.opacity(0.21), .white.opacity(0.045), .white.opacity(0.035),
-              .white.opacity(0.14),
+              .white.opacity(0.055), .clear, .clear,
+              .white.opacity(0.025),
             ]
-            : [.black.opacity(0.08), .black.opacity(0.11)],
+            : [.black.opacity(0.025), .black.opacity(0.04)],
           startPoint: .top, endPoint: .bottom),
         lineWidth: 1 / scale
       ).allowsHitTesting(false)
@@ -137,14 +137,7 @@ struct PanelSurface: ViewModifier {
 
 extension View {
   func lens<S: InsettableShape>(_ shape: S) -> some View {
-    self.background {
-      shape.fill(.primary.opacity(0.105))
-        .overlay(
-          shape.strokeBorder(
-            LinearGradient(
-              colors: [.white.opacity(0.22), .black.opacity(0.13), .white.opacity(0.16)],
-              startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
-    }
+    self.background(shape.fill(.primary.opacity(0.075)))
   }
 }
 

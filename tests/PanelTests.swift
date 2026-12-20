@@ -177,9 +177,12 @@ final class PanelTests: XCTestCase {
 
 extension PanelTests {
   @MainActor func testMenuArtwork() throws {
-    for agent in Agent.allCases {
-      for dark in [true, false] { XCTAssertNotNil(ProviderLogo.artwork(agent, dark: dark)) }
-    }
+    for brand in ProviderLogo.Brand.allCases { XCTAssertNotNil(ProviderLogo.artwork[brand]) }
+    XCTAssertEqual(ProviderLogo.Brand.subscription(.codex, report: nil), .openai)
+    XCTAssertEqual(
+      ProviderLogo.Brand.subscription(.gemini, report: Report("Antigravity")), .antigravity)
+    XCTAssertEqual(
+      ProviderLogo.Brand.subscription(.gemini, report: Report(geminiCLI: true)), .gemini)
     for icon in [Mark.regular, Mark.warning] {
       XCTAssertTrue(icon.isTemplate)
       XCTAssertEqual(icon.size, NSSize(width: 20, height: 18))

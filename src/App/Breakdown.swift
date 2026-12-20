@@ -73,7 +73,9 @@ struct Breakdown: View {
       } label: {
         HStack {
           if let agent {
-            ProviderLogo(agent: agent, size: 28)
+            ProviderLogo(brand: .subscription(agent, report: store.reports[agent]), size: 22)
+          } else if client == .claude || client == .agy {
+            ProviderLogo(brand: client == .claude ? .claude : .antigravity, size: 22)
           } else if let app = client?.app,
             FileManager.default.fileExists(atPath: "/Applications/" + app + ".app")
           {

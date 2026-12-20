@@ -2,8 +2,17 @@ import Core
 import SwiftUI
 
 struct ProviderLogo: View {
-  let agent: Agent
-  var size: CGFloat = 42
+  enum Brand: String, CaseIterable {
+    case openai, claude, antigravity, gemini
+
+    static func subscription(_ agent: Agent, report: Report?) -> Brand {
+      if agent == .codex { return .openai }
+      return report?.geminiCLI == false ? .antigravity : .gemini
+    }
+  }
+
+  let brand: Brand
+  var size: CGFloat = 28
   @Environment(\.colorScheme) private var scheme
   private static func load(_ name: String) -> NSImage? {
     let path = "Logos/" + name + ".png"
@@ -18,17 +27,34 @@ struct ProviderLogo: View {
       return nil
     #endif
   }
-  private static let codexLight = load("codex-light")
-  private static let codexDark = load("codex-dark-color")
-  private static let gemini = load("gemini")
-  static func artwork(_ agent: Agent, dark: Bool) -> NSImage? {
-    agent == .gemini ? gemini : dark ? codexDark : codexLight
-  }
+  static let artwork = Dictionary(
+    uniqueKeysWithValues: Brand.allCases.compactMap { brand in
+      load(brand.rawValue).map { (brand, $0) }
+    })
+
   var body: some View {
-    if let icon = Self.artwork(agent, dark: scheme == .dark) {
-      Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit().frame(
-        width: size, height: size
-      ).accessibilityHidden(true)
+    let dark = scheme == .dark
+    let shape = RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
+    if let icon = Self.artwork[brand] {
+      let template = brand == .openai || brand == .claude
+      let scale: CGFloat =
+        switch brand {
+        case .openai: 0.76
+        case .claude: 1.08
+        case .antigravity: 0.91
+        case .gemini: 1
+        }
+      Image(nsImage: icon)
+        .renderingMode(template ? .template : .original)
+        .resizable().scaledToFit()
+        .foregroundStyle(
+          brand == .claude ? Color(red: 0.9, green: 0.46, blue: 0.29) : Color.primary.opacity(0.78)
+        )
+        .frame(width: size * scale, height: size * scale)
+        .frame(width: size, height: size)
+        .background(dark ? Color(white: 0.14) : .white, in: shape)
+        .clipShape(shape)
+        .accessibilityHidden(true)
     }
   }
 }
