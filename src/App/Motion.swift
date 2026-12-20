@@ -94,7 +94,7 @@ private struct Backdrop: NSViewRepresentable {
   func makeNSView(context: Context) -> NSVisualEffectView {
     let view = NSVisualEffectView()
     view.blendingMode = .behindWindow
-    view.material = .underWindowBackground
+    view.material = .popover
     view.state = .active
     return view
   }
@@ -113,14 +113,9 @@ struct PanelSurface: ViewModifier {
       if solid {
         tint
       } else {
-        Backdrop().opacity(dark ? 0.32 : 0.72)
-        // Compensate for the neutral system blur over a charcoal desktop.
-        if dark {
-          Color(red: 70 / 255, green: 99 / 255, blue: 108 / 255).opacity(0.12)
-        } else {
-          tint.opacity(0.36)
-        }
-        Color.white.opacity(dark ? 0.055 : 0.03)
+        // Keep the blur at full strength so sharp background details cannot bleed through.
+        Backdrop()
+        tint.opacity(dark ? 0.42 : 0.36)
       }
     }
     .clipShape(shape)
