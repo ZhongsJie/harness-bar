@@ -5,6 +5,53 @@ import XCTest
 @testable import HarnessBar
 
 final class PanelTests: XCTestCase {
+  @MainActor private func sendClick(_ x: CGFloat, _ y: CGFloat, to window: NSWindow) throws {
+    let point = NSPoint(x: x, y: window.frame.height - y)
+    func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+      try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    let down = try mouse(.leftMouseDown)
+    NSApp.postEvent(try mouse(.leftMouseUp), atStart: true)
+    NSApp.sendEvent(down)
+    if let up = NSApp.nextEvent(
+      matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+    {
+      NSApp.sendEvent(up)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+  }
+
+  @MainActor func testBorderlessMenuWindow() throws {
+    guard ProcessInfo.processInfo.environment["HARNESS_UI"] == "1" else {
+      throw XCTSkip("Requires a graphical login session")
+    }
+    _ = NSApplication.shared
+    let item = NSStatusBar.system.statusItem(withLength: 30)
+    defer { NSStatusBar.system.removeStatusItem(item) }
+    let store = Dashboard(start: false)
+    let panel = UsageWindow(store: store)
+    panel.alphaValue = 0.01
+    panel.show(below: try XCTUnwrap(item.button))
+    defer { panel.orderOut(nil) }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+    XCTAssertFalse(panel.isOpaque)
+    XCTAssertFalse(panel.styleMask.contains(.titled))
+    XCTAssertEqual(panel.backgroundColor, .clear)
+    let initial = panel.frame
+    XCTAssertGreaterThanOrEqual(initial.height, 240)
+    try sendClick(90, initial.height - 32, to: panel)
+    XCTAssertGreaterThan(panel.frame.height, initial.height + 60)
+    XCTAssertEqual(panel.frame.maxY, initial.maxY, accuracy: 1)
+    try sendClick(90, initial.height - 32, to: panel)
+    XCTAssertEqual(panel.frame.height, initial.height, accuracy: 1)
+    panel.cancelOperation(nil)
+    XCTAssertFalse(panel.isVisible)
+  }
+
   @MainActor func testPanel() throws {
     guard ProcessInfo.processInfo.environment["HARNESS_UI"] == "1" else {
       throw XCTSkip("Requires a graphical login session")
@@ -83,23 +130,7 @@ final class PanelTests: XCTestCase {
     defer { window.orderOut(nil) }
     var constrained = false
     func click(_ x: CGFloat, _ y: CGFloat) throws {
-      let point = NSPoint(x: x, y: window.frame.height - y)
-      func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-        try XCTUnwrap(
-          NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-      }
-      let down = try mouse(.leftMouseDown)
-      NSApp.postEvent(try mouse(.leftMouseUp), atStart: true)
-      NSApp.sendEvent(down)
-      if let up = NSApp.nextEvent(
-        matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
-      {
-        NSApp.sendEvent(up)
-      }
-      RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+      try sendClick(x, y, to: window)
       host.layoutSubtreeIfNeeded()
       if !constrained { window.setContentSize(host.fittingSize) }
     }

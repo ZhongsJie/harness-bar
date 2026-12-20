@@ -5,22 +5,7 @@ import SwiftUI
 struct HarnessBar: App {
   @NSApplicationDelegateAdaptor(StatusMenu.self) private var statusMenu
   var body: some Scene {
-    MenuBarExtra {
-      Panel(store: statusMenu.store)
-    } label: {
-      StatusLabel(store: statusMenu.store)
-    }.menuBarExtraStyle(.window)
-  }
-}
-
-private struct StatusLabel: View {
-  @ObservedObject var store: Dashboard
-  @Environment(\.locale) private var locale
-  private var strings: Strings { Strings(locale) }
-  var body: some View {
-    let warning = store.reports.values.flatMap(\.meters).contains { $0.used >= 90 }
-    Image(nsImage: warning ? Mark.warning : Mark.regular).accessibilityLabel(
-      warning ? strings("Harness Bar, at least 90% of quota used") : "Harness Bar")
+    Settings { EmptyView() }
   }
 }
 
@@ -87,11 +72,6 @@ struct Panel: View {
   @ObservedObject var store: Dashboard
   @State private var selected: Agent?
   @State private var breakdown = false
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  private var backdrop: Color {
-    scheme == .dark ? Color(red: 0.115, green: 0.13, blue: 0.15) : Color(white: 0.98)
-  }
   private var subscriptions: some View {
     VStack(spacing: 2) {
       ForEach(Agent.allCases) { agent in
@@ -168,21 +148,7 @@ struct Panel: View {
         Breakdown(store: store).padding(.bottom, 12)
       }
     }.frame(width: 402)
-      .background {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        if reduceTransparency {
-          shape.fill(backdrop)
-        } else {
-          shape.fill(.ultraThinMaterial).opacity(0.68)
-          shape.fill(backdrop.opacity(scheme == .dark ? 0.38 : 0.24))
-        }
-      }
-      .overlay(
-        RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(
-          .white.opacity(0.16), lineWidth: 0.8
-        ).allowsHitTesting(false)
-      )
-
+      .modifier(PanelSurface())
   }
 }
 

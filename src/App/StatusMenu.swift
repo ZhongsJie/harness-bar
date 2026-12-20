@@ -1,24 +1,39 @@
-import AppKit
+import Combine
+import SwiftUI
 
 @MainActor final class StatusMenu: NSObject, NSApplicationDelegate {
   lazy var store = Dashboard()
-  private var monitor: Any?
+  private var item: NSStatusItem?
+  private var reports: AnyCancellable?
+  private lazy var panel = UsageWindow(store: store)
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    // MenuBarExtra owns the status button. Leave normal clicks to SwiftUI.
-    monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) {
-      [weak self] event in
-      guard let self, Self.isContextClick(event), let view = event.window?.contentView else {
-        return event
-      }
-      NSMenu.popUpContextMenu(self.menu(locale: .autoupdatingCurrent), with: event, for: view)
-      return nil
+    NSApp.setActivationPolicy(.accessory)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    self.item = item
+    guard let button = item.button else { return }
+    button.target = self
+    button.action = #selector(pressed(_:))
+    button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+    reports = store.$reports.sink { [weak button] reports in
+      let warning = reports.values.flatMap(\.meters).contains { $0.used >= 90 }
+      button?.image = warning ? Mark.warning : Mark.regular
+      button?.setAccessibilityLabel(
+        warning
+          ? Strings(.autoupdatingCurrent)("Harness Bar, at least 90% of quota used") : "Harness Bar"
+      )
     }
   }
 
-  func applicationWillTerminate(_ notification: Notification) {
-    if let monitor { NSEvent.removeMonitor(monitor) }
-    monitor = nil
+  @objc private func pressed(_ button: NSStatusBarButton) {
+    if let event = NSApp.currentEvent, Self.isContextClick(event) {
+      panel.orderOut(nil)
+      NSMenu.popUpContextMenu(menu(locale: .autoupdatingCurrent), with: event, for: button)
+    } else if panel.isVisible {
+      panel.orderOut(nil)
+    } else {
+      panel.show(below: button)
+    }
   }
 
   static func isContextClick(_ event: NSEvent) -> Bool {

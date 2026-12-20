@@ -90,23 +90,65 @@ struct WeekChart: View {
   }
 }
 
+private struct Backdrop: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSVisualEffectView {
+    let view = NSVisualEffectView()
+    view.blendingMode = .behindWindow
+    view.material = .underWindowBackground
+    view.state = .active
+    return view
+  }
+  func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+struct PanelSurface: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.displayScale) private var scale
+  func body(content: Content) -> some View {
+    let dark = scheme == .dark
+    let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+    let tint = dark ? Color(red: 51 / 255, green: 55 / 255, blue: 57 / 255) : Color(white: 0.965)
+    content.background {
+      if solid {
+        tint
+      } else {
+        Backdrop().opacity(dark ? 0.32 : 0.72)
+        // Compensate for the neutral system blur over a charcoal desktop.
+        if dark {
+          Color(red: 70 / 255, green: 99 / 255, blue: 108 / 255).opacity(0.12)
+        } else {
+          tint.opacity(0.36)
+        }
+        Color.white.opacity(dark ? 0.055 : 0.03)
+      }
+    }
+    .clipShape(shape)
+    .overlay {
+      shape.strokeBorder(
+        LinearGradient(
+          colors: dark
+            ? [
+              .white.opacity(0.21), .white.opacity(0.045), .white.opacity(0.035),
+              .white.opacity(0.14),
+            ]
+            : [.black.opacity(0.08), .black.opacity(0.11)],
+          startPoint: .top, endPoint: .bottom),
+        lineWidth: 1 / scale
+      ).allowsHitTesting(false)
+    }
+  }
+}
+
 extension View {
   func lens<S: InsettableShape>(_ shape: S) -> some View {
     self.background {
-      shape.fill(.primary.opacity(0.05))
-        .overlay(
-          shape.fill(
-            LinearGradient(
-              colors: [.white.opacity(0.08), .clear], startPoint: .topLeading,
-              endPoint: .bottomTrailing))
-        )
-        .overlay(shape.strokeBorder(.primary.opacity(0.09), lineWidth: 0.6))
+      shape.fill(.primary.opacity(0.105))
         .overlay(
           shape.strokeBorder(
             LinearGradient(
-              colors: [.white.opacity(0.25), .clear], startPoint: .topLeading,
-              endPoint: .bottomTrailing), lineWidth: 0.8)
-        ).clipShape(shape)
+              colors: [.white.opacity(0.22), .black.opacity(0.13), .white.opacity(0.16)],
+              startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
     }
   }
 }
