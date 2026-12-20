@@ -17,9 +17,15 @@ cp NOTICE "$app/Contents/Resources/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-ln -s /Applications "$stage/Applications"
+if [[ ! -x .build/dmg-env/bin/dmgbuild ]]; then
+  python3 -m venv .build/dmg-env
+  .build/dmg-env/bin/python -m pip install dmgbuild==1.6.5 ds_store==1.3.4 mac_alias==2.2.4
+fi
+swiftc -parse-as-library src/App/Mark.swift packaging/Installer.swift -o .build/draw-installer
+.build/draw-installer "$stage"
 image="HarnessBar-$(uname -m).dmg"
-hdiutil create -quiet -ov -volname "Harness Bar" -srcfolder "$stage" -format UDZO "release/$image"
+.build/dmg-env/bin/dmgbuild -s packaging/dmg.py -Dapp="$app" -Dbackground="$stage/install.png" "Harness Bar" "$stage/$image"
+mv "$stage/$image" "release/$image"
 cd release
 hdiutil verify -quiet "$image"
 shasum -a 256 "$image" > "$image.sha256"

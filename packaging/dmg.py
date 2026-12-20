@@ -1,0 +1,9 @@
+format = "UDZO"
+files = [defines["app"]]
+symlinks = {"Applications": "/Applications"}
+icon = "packaging/AppIcon.icns"
+background = defines["background"]
+window_rect = ((180, 140), (660, 432))
+icon_size = 112
+text_size = 13
+icon_locations = {"Harness Bar.app": (165, 184), "Applications": (495, 184)}

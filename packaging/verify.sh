@@ -8,6 +8,9 @@ trap 'rmdir "$stage"' EXIT
 hdiutil attach -nobrowse -readonly -mountpoint "$stage" "$image"
 trap 'hdiutil detach "$stage" && rmdir "$stage"' EXIT
 app="$stage/Harness Bar.app"
+test -s "$stage/.DS_Store"
+test -s "$stage/.background.tiff"
+test -s "$stage/.VolumeIcon.icns"
 codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/HarnessBar"
 test "$(readlink "$stage/Applications")" = /Applications

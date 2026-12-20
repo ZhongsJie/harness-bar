@@ -1,8 +1,8 @@
 .PHONY: check format test package run
 format:
-	xcrun swift-format format -i -r Package.swift src tests packaging/Icon.swift
+	xcrun swift-format format -i -r Package.swift src tests packaging/Icon.swift packaging/Installer.swift
 check:
-	xcrun swift-format lint --strict -r Package.swift src tests packaging/Icon.swift
+	xcrun swift-format lint --strict -r Package.swift src tests packaging/Icon.swift packaging/Installer.swift
 	swift build -Xswiftc -warnings-as-errors
 	bash -n packaging/build.sh
 	bash -n packaging/verify.sh
