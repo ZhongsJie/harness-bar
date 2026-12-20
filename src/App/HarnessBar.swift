@@ -100,16 +100,20 @@ struct Panel: View {
           Text(strings("Checking subscriptions…")).font(.caption).foregroundStyle(.secondary)
         }
         if store.refreshing {
-          ProgressView().controlSize(.small).frame(width: 34, height: 34).lens(Circle())
+          ProgressView().controlSize(.small).frame(width: 34, height: 34)
             .accessibilityLabel(strings("Refreshing"))
         } else {
-          Button(strings("Refresh now"), systemImage: "arrow.clockwise", action: store.refresh)
+          Button(action: store.refresh) {
+            Image(systemName: "arrow.clockwise").frame(width: 32, height: 32).contentShape(Circle())
+          }.accessibilityLabel(strings("Refresh now")).menuControl(in: Circle())
             .keyboardShortcut(
               "r"
             ).help(strings("Refresh now"))
         }
-      }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.leading, 20).padding(.trailing, 12)
-        .padding(.top, 10).padding(.bottom, 4).fixedSize(horizontal: false, vertical: true)
+      }.padding(.leading, 20)
+        .padding(.trailing, 12)
+        .frame(height: 34).padding(.top, 10).padding(.bottom, 4).fixedSize(
+          horizontal: false, vertical: true)
       ViewThatFits(in: .vertical) {
         subscriptions
         ScrollView { subscriptions }
@@ -136,19 +140,17 @@ struct Panel: View {
           }
           Image(systemName: breakdown ? "chevron.up" : "chevron.down").font(.caption)
             .foregroundStyle(.secondary)
-        }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 16).padding(
-          .vertical, 13
-        ).lens(Capsule()).padding(
-          .horizontal, 12
-        ).padding(.top, 5)
-          .padding(.bottom, 12)
-      }.fixedSize(horizontal: false, vertical: true).buttonStyle(.plain).help(
-        strings(breakdown ? "Hide agent usage" : "Show tokens by agent"))
+        }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 13).padding(
+          .vertical, 11
+        ).frame(maxWidth: .infinity).contentShape(Capsule())
+      }.buttonBorderShape(.capsule).menuControl(in: Capsule()).padding(.horizontal, 12)
+        .padding(.top, 5).padding(.bottom, 12)
+        .fixedSize(horizontal: false, vertical: true).help(
+          strings(breakdown ? "Hide agent usage" : "Show tokens by agent"))
       if breakdown {
         Breakdown(store: store).padding(.bottom, 12)
       }
     }.frame(width: 402)
-      .modifier(PanelSurface())
   }
 }
 

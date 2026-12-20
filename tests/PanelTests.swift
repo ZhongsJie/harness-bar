@@ -25,7 +25,7 @@ final class PanelTests: XCTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.35))
   }
 
-  @MainActor func testBorderlessMenuWindow() throws {
+  @MainActor func testNativeMenuPopover() throws {
     guard ProcessInfo.processInfo.environment["HARNESS_UI"] == "1" else {
       throw XCTSkip("Requires a graphical login session")
     }
@@ -33,23 +33,47 @@ final class PanelTests: XCTestCase {
     let item = NSStatusBar.system.statusItem(withLength: 30)
     defer { NSStatusBar.system.removeStatusItem(item) }
     let store = Dashboard(start: false)
-    let panel = UsageWindow(store: store)
-    panel.alphaValue = 0.01
-    panel.show(below: try XCTUnwrap(item.button))
-    defer { panel.orderOut(nil) }
-    RunLoop.main.run(until: Date().addingTimeInterval(0.35))
-    XCTAssertFalse(panel.isOpaque)
-    XCTAssertFalse(panel.styleMask.contains(.titled))
-    XCTAssertEqual(panel.backgroundColor, .clear)
-    let initial = panel.frame
-    XCTAssertGreaterThanOrEqual(initial.height, 240)
-    try sendClick(90, initial.height - 32, to: panel)
-    XCTAssertGreaterThan(panel.frame.height, initial.height + 60)
-    XCTAssertEqual(panel.frame.maxY, initial.maxY, accuracy: 1)
-    try sendClick(90, initial.height - 32, to: panel)
-    XCTAssertEqual(panel.frame.height, initial.height, accuracy: 1)
-    panel.cancelOperation(nil)
-    XCTAssertFalse(panel.isVisible)
+    let popover = UsagePopover(store: store)
+    item.button?.image = Mark.regular
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    let button = try XCTUnwrap(item.button)
+    // XCTest may receive a zero-height status item when the menu bar is crowded.
+    let anchor = NSWindow(
+      contentRect: NSRect(x: 500, y: 500, width: 40, height: 24),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    defer { anchor.orderOut(nil) }
+    if button.bounds.height > 0 && button.window?.frame.height != 0 {
+      popover.show(below: button)
+    } else {
+      anchor.alphaValue = 0.01
+      anchor.makeKeyAndOrderFront(nil)
+      let view = try XCTUnwrap(anchor.contentView)
+      popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+    }
+    defer { popover.close() }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    XCTAssertTrue(popover.isShown)
+    XCTAssertEqual(popover.behavior, .transient)
+    let view = try XCTUnwrap(popover.contentViewController?.view)
+    let window = try XCTUnwrap(view.window)
+    let initial = view.bounds.size
+    XCTAssertEqual(initial.width, 402, accuracy: 1)
+    XCTAssertGreaterThanOrEqual(initial.height, 230)
+    func clickTokens() throws {
+      let point = view.convert(
+        NSPoint(
+          x: 90, y: view.isFlipped ? initial.height - 32 : view.bounds.height - initial.height + 32),
+        to: nil)
+      try sendClick(point.x, window.frame.height - point.y, to: window)
+    }
+    try clickTokens()
+    XCTAssertGreaterThan(view.bounds.height, initial.height + 60)
+    try clickTokens()
+    XCTAssertEqual(view.bounds.height, initial.height, accuracy: 1)
+    popover.animates = false
+    popover.close()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    XCTAssertFalse(popover.isShown)
   }
 
   @MainActor func testPanel() throws {
@@ -110,7 +134,8 @@ final class PanelTests: XCTestCase {
     let language = env["HARNESS_TEST_LOCALE"]
     let host = NSHostingView(
       rootView: Panel(store: store).environment(
-        \.locale, language.map { Locale(identifier: $0) } ?? .current))
+        \.locale, language.map { Locale(identifier: $0) } ?? .current
+      ).background(.regularMaterial))
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
       backing: .buffered, defer: false)

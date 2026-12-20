@@ -5,11 +5,12 @@ import SwiftUI
   lazy var store = Dashboard()
   private var item: NSStatusItem?
   private var reports: AnyCancellable?
-  private lazy var panel = UsageWindow(store: store)
+  private lazy var panel = UsagePopover(store: store)
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.autosaveName = "HarnessBar"
     self.item = item
     guard let button = item.button else { return }
     button.target = self
@@ -27,10 +28,10 @@ import SwiftUI
 
   @objc private func pressed(_ button: NSStatusBarButton) {
     if let event = NSApp.currentEvent, Self.isContextClick(event) {
-      panel.orderOut(nil)
+      panel.close()
       NSMenu.popUpContextMenu(menu(locale: .autoupdatingCurrent), with: event, for: button)
-    } else if panel.isVisible {
-      panel.orderOut(nil)
+    } else if panel.isShown {
+      panel.close()
     } else {
       panel.show(below: button)
     }

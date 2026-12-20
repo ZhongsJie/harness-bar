@@ -10,6 +10,12 @@
 
 界面随 macOS 语言选择简体中文或英文。其他语言使用英文。日期、时间和数值采用系统地区格式。
 
+## 菜单栏实现
+
+与 [CodexBar](https://github.com/steipete/CodexBar/blob/main/Sources/CodexBar/StatusItem/StatusItemController.swift) 和 [MonitorControl](https://github.com/MonitorControl/MonitorControl/blob/main/MonitorControl/Support/AppDelegate.swift) 一样，使用 AppKit 的 `NSStatusItem` 和 `NSMenu`。图标设置固定的 autosaveName，方便系统记住用户调整的位置。
+
+左键用 [NSPopover](https://developer.apple.com/documentation/appkit/nspopover) 展示可交互的 SwiftUI 内容。通过 `NSHostingController.preferredContentSize` 跟随内容尺寸变化，定位、背景、阴影和点按外部关闭由 AppKit 处理。刷新和 Token 按钮在 macOS 26 及以上使用系统玻璃样式，旧版使用标准按钮样式。额度条使用 `ProgressView`，七日图表保留自定义绘制。
+
 ## 安装
 
 从 GitHub Actions 的 macOS 构建下载 HarnessBar-macOS 产物并解压，或在装有 Xcode 的 Mac 上运行 `make package`。打开与处理器架构匹配的 DMG，将 Harness Bar 拖入 Applications 后启动。镜像旁的 SHA-256 文件可用 `shasum -a 256 -c HarnessBar-arm64.dmg.sha256` 校验。

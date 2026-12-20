@@ -1,22 +1,15 @@
 import Core
 import SwiftUI
 
-struct ToolStyle: ButtonStyle {
-  @Environment(\.accessibilityReduceMotion) private var reduced
-  @State private var hovered = false
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.system(size: 14, weight: .medium))
-      .frame(width: 34, height: 34).lens(Circle())
-      .foregroundStyle(hovered ? Color.primary : Color.secondary)
-      .background(
-        .primary.opacity(configuration.isPressed ? 0.13 : hovered ? 0.07 : 0), in: Circle()
-      )
-      .contentShape(Circle())
-      .scaleEffect(configuration.isPressed && !reduced ? 0.89 : 1)
-      .animation(reduced ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
-      .animation(reduced ? nil : .easeOut(duration: 0.13), value: hovered)
-      .onHover { hovered = $0 }
+extension View {
+  @ViewBuilder func menuControl<S: InsettableShape>(in shape: S) -> some View {
+    if #available(macOS 26.0, *) {
+      self.buttonStyle(.plain).foregroundStyle(Color(nsColor: .labelColor)).background {
+        Color.clear.glassEffect(.regular, in: shape).allowsHitTesting(false)
+      }
+    } else {
+      self.buttonStyle(.bordered)
+    }
   }
 }
 
@@ -90,67 +83,16 @@ struct WeekChart: View {
   }
 }
 
-private struct Backdrop: NSViewRepresentable {
-  func makeNSView(context: Context) -> NSVisualEffectView {
-    let view = NSVisualEffectView()
-    view.blendingMode = .behindWindow
-    view.material = .popover
-    view.state = .active
-    return view
-  }
-  func updateNSView(_ view: NSVisualEffectView, context: Context) {}
-}
-
-struct PanelSurface: ViewModifier {
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.accessibilityReduceTransparency) private var solid
-  @Environment(\.displayScale) private var scale
-  func body(content: Content) -> some View {
-    let dark = scheme == .dark
-    let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-    let tint = dark ? Color(red: 51 / 255, green: 55 / 255, blue: 57 / 255) : Color(white: 0.965)
-    content.background {
-      if solid {
-        tint
-      } else {
-        // Keep the blur at full strength so sharp background details cannot bleed through.
-        Backdrop()
-        tint.opacity(dark ? 0.42 : 0.36)
-      }
-    }
-    .clipShape(shape)
-    .overlay {
-      shape.strokeBorder(
-        LinearGradient(
-          colors: dark
-            ? [
-              .white.opacity(0.055), .clear, .clear,
-              .white.opacity(0.025),
-            ]
-            : [.black.opacity(0.025), .black.opacity(0.04)],
-          startPoint: .top, endPoint: .bottom),
-        lineWidth: 1 / scale
-      ).allowsHitTesting(false)
-    }
-  }
-}
-
-extension View {
-  func lens<S: InsettableShape>(_ shape: S) -> some View {
-    self.background(shape.fill(.primary.opacity(0.075)))
-  }
-}
-
 struct QuotaBar: View {
   let value: Double
   let tint: Color
   @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
-    Capsule().fill(.primary.opacity(0.09))
-      .overlay(alignment: .leading) {
-        Capsule().fill(value >= 90 ? Color.orange : tint)
-          .frame(width: value == 0 ? 0 : max(3, 58 * value / 100))
-          .animation(reduced ? nil : .smooth(duration: 0.36), value: value)
-      }.frame(width: 58, height: 6).accessibilityHidden(true)
+    ProgressView(value: value, total: 100)
+      .progressViewStyle(.linear)
+      .tint(value >= 90 ? .orange : tint)
+      .frame(width: 58)
+      .animation(reduced ? nil : .smooth(duration: 0.36), value: value)
+      .accessibilityHidden(true)
   }
 }
