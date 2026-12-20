@@ -38,7 +38,7 @@ public actor Ledger {
       for case let file as URL in files {
         let name = file.lastPathComponent
         if folder.contains("brain") {
-          guard file.path.hasSuffix("/.system_generated/logs/transcript.jsonl") else { continue }
+          guard LogScan.isTranscript(file, in: files) else { continue }
         } else if agent == .codex {
           guard name.hasPrefix("rollout-"), file.pathExtension == "jsonl" else { continue }
         } else {
@@ -55,7 +55,9 @@ public actor Ledger {
         } else if let bytes = try? Data(contentsOf: file, options: .mappedIfSafe) {
           next[file] = Entry(
             modified: modified, size: size,
-            counts: Self.parse(bytes, codex: agent == .codex, json: file.pathExtension == "json"))
+            counts: autoreleasepool {
+              Self.parse(bytes, codex: agent == .codex, json: file.pathExtension == "json")
+            })
         }
         for (date, value) in next[file]?.counts ?? [:] where date >= start && date <= now {
           result[agent, default: History()].days[date, default: 0] += value
@@ -66,12 +68,13 @@ public actor Ledger {
     return result
   }
   static func parse(_ bytes: Data, codex: Bool, json: Bool) -> [Date: Int] {
+    let calendar = Calendar.current
     var counts = [Date: Int]()
     var messages = [String: (Date, Int)]()
     var previous: Int?
     func record(_ row: Object) {
       guard let time = isoDate((row["timestamp"] ?? row["created_at"]) as? String) else { return }
-      let day = Calendar.current.startOfDay(for: time)
+      let day = calendar.startOfDay(for: time)
       var amount = 0
       if codex {
         guard row["type"] as? String == "event_msg", let p = row["payload"] as? Object,
@@ -118,7 +121,7 @@ public actor Ledger {
       let metadata = Data("session_meta".utf8)
       var start = bytes.startIndex
       while start < bytes.endIndex {
-        let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
+        let end = LogScan.lineEnd(in: bytes, from: start)
         let line = bytes[start..<end]
         if codex, line.range(of: metadata) != nil,
           let row = try? JSONSerialization.jsonObject(with: line) as? Object,

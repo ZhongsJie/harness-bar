@@ -88,3 +88,26 @@ extension CoreTests {
     XCTAssertNil(old[.gemini])
   }
 }
+
+extension CoreTests {
+  func testLineOffsets() {
+    let bytes = Data("skip\n你好\n\nend".utf8).dropFirst(5)
+    for i in bytes.startIndex...bytes.endIndex {
+      XCTAssertEqual(
+        LogScan.lineEnd(in: bytes, from: i), bytes[i...].firstIndex(of: 10) ?? bytes.endIndex)
+    }
+    XCTAssertEqual(LogScan.lineEnd(in: Data(), from: 0), 0)
+  }
+
+  func testCLIOutputLimit() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let data = Data(repeating: 1, count: 65537)
+    try data.write(to: url)
+    let input = try FileHandle(forReadingFrom: url)
+    defer { try? input.close() }
+    XCTAssertEqual(try Agent.boundedOutput(input, limit: data.count), data)
+    try input.seek(toOffset: 0)
+    XCTAssertThrowsError(try Agent.boundedOutput(input, limit: data.count - 1))
+  }
+}

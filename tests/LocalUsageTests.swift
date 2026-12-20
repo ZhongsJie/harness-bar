@@ -129,3 +129,23 @@ final class LocalUsageTests: XCTestCase {
     XCTAssertEqual(store.counted.map(\.total).reduce(0, +), 10)
   }
 }
+
+extension LocalUsageTests {
+  func testSkipAntigravityArtifacts() throws {
+    let root = ".gemini/antigravity-cli/brain"
+    for id in ["a", "b"] {
+      try write(root + "/" + id + "/.system_generated/logs/transcript.jsonl", "{}")
+      try write(root + "/" + id + "/.system_generated/logs/tools/ignored.jsonl", "{}")
+      try write(root + "/" + id + "/.system_generated/artifacts/ignored.jsonl", "{}")
+    }
+    let files = try XCTUnwrap(
+      FileManager.default.enumerator(
+        at: home.appending(path: root), includingPropertiesForKeys: nil))
+    var found = 0
+    for case let file as URL in files {
+      XCTAssertNotEqual(file.lastPathComponent, "ignored.jsonl")
+      if LogScan.isTranscript(file, in: files) { found += 1 }
+    }
+    XCTAssertEqual(found, 2)
+  }
+}

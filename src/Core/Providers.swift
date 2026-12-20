@@ -88,6 +88,17 @@ public enum Agent: String, CaseIterable, Identifiable {
     }
     return report
   }
+  // Quota responses are small. Bound memory if a CLI emits unexpected diagnostics.
+  static let outputLimit = 8 * 1024 * 1024
+  static func boundedOutput(_ handle: FileHandle, limit: Int = outputLimit) throws -> Data {
+    var data = Data()
+    while let chunk = try handle.read(upToCount: 65536), !chunk.isEmpty {
+      guard chunk.count <= limit - data.count else { throw CocoaError(.fileReadTooLarge) }
+      data.append(chunk)
+    }
+    return data
+  }
+
   private func readCLI() -> Report {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let paths = [
@@ -114,13 +125,14 @@ public enum Agent: String, CaseIterable, Identifiable {
       try process.run()
       defer {
         try? input.fileHandleForWriting.close()
+        try? output.fileHandleForReading.close()
         if process.isRunning { process.terminate() }
       }
       let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
       DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
       defer { timeout.cancel() }
       if self == .gemini {
-        let body = try output.fileHandleForReading.readToEnd() ?? Data()
+        let body = try Self.boundedOutput(output.fileHandleForReading)
         let root = try JSONSerialization.jsonObject(with: body) as? Object
         if let cmd = root?["command"] as? Object, let data = cmd["data"] as? Object {
           return .google(data)
@@ -139,6 +151,9 @@ public enum Agent: String, CaseIterable, Identifiable {
         while true {
           let chunk = output.fileHandleForReading.availableData
           if chunk.isEmpty { break }
+          guard chunk.count <= Self.outputLimit - buf.count else {
+            throw CocoaError(.fileReadTooLarge)
+          }
           buf.append(chunk)
           while let end = buf.firstIndex(of: 10) {
             let line = buf[..<end]

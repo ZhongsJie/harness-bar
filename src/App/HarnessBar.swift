@@ -48,7 +48,7 @@ struct HarnessBar: App {
   func refresh() {
     guard !refreshing else { return }
     refreshing = true
-    Task {
+    Task(priority: .utility) {
       let prefer = preferGeminiCLI
       async let counts = ledger.read()
       async let extra = additional.read()

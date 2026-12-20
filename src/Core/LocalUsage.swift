@@ -103,7 +103,7 @@ public actor LocalLedger {
             let ext = url.pathExtension
             switch client {
             case .agy:
-              guard url.path.hasSuffix("/.system_generated/logs/transcript.jsonl") else {
+              guard LogScan.isTranscript(url, in: files) else {
                 continue
               }
             case .open: guard ext == "json" else { continue }
@@ -137,13 +137,15 @@ public actor LocalLedger {
               }
               next[url] = Entry(
                 modified: modified, size: size,
-                samples: Self.parse(
-                  data, client: client,
-                  file: client == .deep
-                    ? url.deletingLastPathComponent().lastPathComponent
-                    : client == .agy
-                      ? url.deletingLastPathComponent().deletingLastPathComponent()
-                        .deletingLastPathComponent().lastPathComponent : url.lastPathComponent))
+                samples: autoreleasepool {
+                  Self.parse(
+                    data, client: client,
+                    file: client == .deep
+                      ? url.deletingLastPathComponent().lastPathComponent
+                      : client == .agy
+                        ? url.deletingLastPathComponent().deletingLastPathComponent()
+                          .deletingLastPathComponent().lastPathComponent : url.lastPathComponent)
+                })
             }
             next[url]?.samples.forEach(put)
           }
@@ -157,7 +159,8 @@ public actor LocalLedger {
         history.days[calendar.startOfDay(for: sample.time), default: 0] += sample.count
       }
       result.histories[client] = history
-      if let latest = records.values.filter({ $0.quota != nil }).max(by: { $0.time < $1.time }),
+      let metered = records.values.lazy.filter { $0.quota != nil }
+      if let latest = metered.max(by: { $0.time < $1.time }),
         let quota = latest.quota, let reset = quota.reset, reset > now
       {
         result.quota[client] = quota
@@ -196,7 +199,7 @@ public actor LocalLedger {
     var start = bytes.startIndex
     while start < bytes.endIndex {
       let end =
-        client == .open ? bytes.endIndex : bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
+        client == .open ? bytes.endIndex : LogScan.lineEnd(in: bytes, from: start)
       let line = bytes[start..<end]
       let fallback = file + "#" + String(start)
       start = end + 1
