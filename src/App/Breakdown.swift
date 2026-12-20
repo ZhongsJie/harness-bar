@@ -4,6 +4,7 @@ import SwiftUI
 struct Breakdown: View {
   @ObservedObject var store: Dashboard
   @State private var focus: String?
+  @State private var listHeight: CGFloat = 88
   @Environment(\.locale) private var locale
   @Environment(\.accessibilityReduceMotion) private var reduced
   private var strings: Strings { Strings(locale) }
@@ -39,12 +40,17 @@ struct Breakdown: View {
               row(client.rawValue, history, client: client)
             }
           }
-          Divider().padding(.vertical, 6)
+          if !empty.isEmpty || !store.local.unavailable.isEmpty { Divider().padding(.vertical, 4) }
           section("No records in the last 7 days", empty)
           section(
             "Incomplete · check access or zstd", store.local.unavailable.map(\.rawValue).sorted())
-        }.padding(.bottom, 4)
-      }.frame(minHeight: 124, idealHeight: 238, maxHeight: 238)
+        }.padding(.bottom, 2)
+          .onGeometryChange(for: CGFloat.self) {
+            ceil($0.size.height)
+          } action: { height in
+            listHeight = min(300, height)
+          }
+      }.frame(height: listHeight).scrollBounceBehavior(.basedOnSize)
     }.padding(.horizontal, 12)
   }
   @ViewBuilder private func section(_ key: String, _ names: [String]) -> some View {
@@ -84,7 +90,7 @@ struct Breakdown: View {
           } else {
             Text(strings("No local activity")).foregroundStyle(.secondary)
           }
-        }.frame(minHeight: 30).contentShape(Rectangle())
+        }.frame(minHeight: 28).contentShape(Rectangle())
       }.buttonStyle(.plain).disabled(history == nil)
       if let client, let meter = store.local.quota[client], let reset = meter.reset, reset > Date()
       {
@@ -102,7 +108,7 @@ struct Breakdown: View {
           Text(strings("Grouped by session start")).font(.caption).foregroundStyle(.secondary)
         }
       }
-    }.padding(.horizontal, 12).padding(.vertical, 5)
+    }.padding(.horizontal, 12).padding(.vertical, 3)
       .background(Color.primary.opacity(active ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 12))
   }
 }

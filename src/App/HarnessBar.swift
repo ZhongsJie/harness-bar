@@ -4,17 +4,23 @@ import SwiftUI
 @main
 struct HarnessBar: App {
   @NSApplicationDelegateAdaptor(StatusMenu.self) private var statusMenu
-  @Environment(\.locale) private var locale
-  private var strings: Strings { Strings(locale) }
-  @StateObject private var store = Dashboard()
   var body: some Scene {
     MenuBarExtra {
-      Panel(store: store)
+      Panel(store: statusMenu.store)
     } label: {
-      let warning = store.reports.values.flatMap(\.meters).contains { $0.used >= 90 }
-      Image(nsImage: warning ? Mark.warning : Mark.regular).accessibilityLabel(
-        warning ? strings("Harness Bar, at least 90% of quota used") : "Harness Bar")
+      StatusLabel(store: statusMenu.store)
     }.menuBarExtraStyle(.window)
+  }
+}
+
+private struct StatusLabel: View {
+  @ObservedObject var store: Dashboard
+  @Environment(\.locale) private var locale
+  private var strings: Strings { Strings(locale) }
+  var body: some View {
+    let warning = store.reports.values.flatMap(\.meters).contains { $0.used >= 90 }
+    Image(nsImage: warning ? Mark.warning : Mark.regular).accessibilityLabel(
+      warning ? strings("Harness Bar, at least 90% of quota used") : "Harness Bar")
   }
 }
 
@@ -80,88 +86,57 @@ struct Panel: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @ObservedObject var store: Dashboard
   @State private var selected: Agent?
-  @State private var preferences = false
   @State private var breakdown = false
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  private var backdrop: Color {
+    scheme == .dark ? Color(red: 0.115, green: 0.13, blue: 0.15) : Color(white: 0.98)
+  }
   private var subscriptions: some View {
-    VStack(spacing: 0) {
-      if preferences {
-        Toggle(strings("Prefer Gemini CLI subscription"), isOn: $store.preferGeminiCLI).disabled(
-          store.refreshing
-        )
-        .padding(.top, 12)
-        Picker(strings("Auto-refresh"), selection: $store.interval) {
-          Text(strings("Manual")).tag(0)
-          ForEach([5, 15, 30, 60], id: \.self) { Text(strings("%@ min", String($0))).tag($0) }
-        }.padding()
-        Button(strings("Quit Harness Bar")) { NSApplication.shared.terminate(nil) }
-          .keyboardShortcut("q")
-          .buttonStyle(.plain)
-          .foregroundStyle(.secondary).padding(.bottom, 12)
-        Divider()
-      }
-      VStack(spacing: 2) {
-        ForEach(Agent.allCases) { agent in
-          UsageRow(
-            agent: agent, report: store.reports[agent], history: store.history[agent],
-            expanded: selected == agent
-          ) {
-            withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
-              selected = selected == agent ? nil : agent
-            }
+    VStack(spacing: 2) {
+      ForEach(Agent.allCases) { agent in
+        UsageRow(
+          agent: agent, report: store.reports[agent], history: store.history[agent],
+          expanded: selected == agent
+        ) {
+          withAnimation(reduced ? nil : .smooth(duration: 0.22)) {
+            breakdown = false
+            selected = selected == agent ? nil : agent
           }
         }
-      }.padding(.horizontal, 7).padding(.vertical, 4)
-    }
+      }
+    }.padding(.horizontal, 7).padding(.vertical, 4)
   }
   var body: some View {
     VStack(spacing: 0) {
-      ZStack {
-        VStack(spacing: 3) {
-          Text(strings(breakdown ? "All agents" : "Usage")).font(
-            .system(size: 15, weight: .semibold))
-          if let checked = store.checked {
-            Text(strings("Updated %@", checked.formatted(.dateTime.hour().minute().locale(locale))))
-              .font(.caption)
-              .foregroundStyle(.secondary)
-          } else {
-            Text(strings("Checking subscriptions…")).font(.caption).foregroundStyle(.secondary)
-          }
+      HStack(spacing: 10) {
+        Text(strings("Usage")).font(.system(size: 15, weight: .semibold))
+        Spacer()
+        if let checked = store.checked {
+          Text(strings("Updated %@", checked.formatted(.dateTime.hour().minute().locale(locale))))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        } else {
+          Text(strings("Checking subscriptions…")).font(.caption).foregroundStyle(.secondary)
         }
-        HStack {
-          if store.refreshing {
-            ProgressView().controlSize(.small).frame(width: 34, height: 34).lens(Circle())
-              .accessibilityLabel(strings("Refreshing"))
-          } else {
-            Button(strings("Refresh now"), systemImage: "arrow.clockwise", action: store.refresh)
-              .keyboardShortcut(
-                "r"
-              ).help(strings("Refresh now"))
-          }
-          Spacer()
-          Button(strings("Settings"), systemImage: preferences ? "xmark" : "slider.horizontal.3") {
-            withAnimation(reduced ? nil : .smooth(duration: 0.2)) {
-              preferences.toggle()
-              breakdown = false
-              selected = nil
-            }
-          }.help(strings("Refresh settings"))
-        }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.horizontal, 14)
-      }.fixedSize(horizontal: false, vertical: true).padding(.top, 15).padding(.bottom, 10)
-      if breakdown {
-        Breakdown(store: store)
-      } else {
-        // MenuBarExtra can keep the previous window height during navigation.
-        ViewThatFits(in: .vertical) {
-          subscriptions
-          ScrollView { subscriptions }
+        if store.refreshing {
+          ProgressView().controlSize(.small).frame(width: 34, height: 34).lens(Circle())
+            .accessibilityLabel(strings("Refreshing"))
+        } else {
+          Button(strings("Refresh now"), systemImage: "arrow.clockwise", action: store.refresh)
+            .keyboardShortcut(
+              "r"
+            ).help(strings("Refresh now"))
         }
-        // MenuBarExtra may request the minimum size. A ScrollView alone permits zero.
-        .frame(minHeight: 146, maxHeight: 340, alignment: .top)
-      }
+      }.labelStyle(.iconOnly).buttonStyle(ToolStyle()).padding(.leading, 20).padding(.trailing, 12)
+        .padding(.top, 10).padding(.bottom, 4).fixedSize(horizontal: false, vertical: true)
+      ViewThatFits(in: .vertical) {
+        subscriptions
+        ScrollView { subscriptions }
+      }.frame(minHeight: 138, maxHeight: 340, alignment: .top)
       Button {
         withAnimation(reduced ? nil : .smooth(duration: 0.2)) {
           breakdown.toggle()
-          preferences = false
           selected = nil
         }
       } label: {
@@ -188,11 +163,22 @@ struct Panel: View {
         ).padding(.top, 5)
           .padding(.bottom, 12)
       }.fixedSize(horizontal: false, vertical: true).buttonStyle(.plain).help(
-        strings(breakdown ? "Show subscriptions" : "Show tokens by agent"))
+        strings(breakdown ? "Hide agent usage" : "Show tokens by agent"))
+      if breakdown {
+        Breakdown(store: store).padding(.bottom, 12)
+      }
     }.frame(width: 402)
-      .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .background {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        if reduceTransparency {
+          shape.fill(backdrop)
+        } else {
+          shape.fill(.ultraThinMaterial).opacity(0.68)
+          shape.fill(backdrop.opacity(scheme == .dark ? 0.38 : 0.24))
+        }
+      }
       .overlay(
-        RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
+        RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(
           .white.opacity(0.16), lineWidth: 0.8
         ).allowsHitTesting(false)
       )
@@ -282,7 +268,7 @@ struct UsageRow: View {
             .caption
           )
           .foregroundStyle(.secondary)
-        }.padding(.horizontal, 5).padding(.vertical, 13).contentShape(Rectangle())
+        }.padding(.horizontal, 5).padding(.vertical, 11).contentShape(Rectangle())
       }.buttonStyle(.plain).onHover { hover = $0 }
       if expanded {
         VStack(alignment: .leading, spacing: 9) {

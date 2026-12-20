@@ -43,5 +43,5 @@
 "No records in the last 7 days" = "No records in the last 7 days";
 "Incomplete · check access or zstd" = "Incomplete · check access or zstd";
 "Grouped by session start" = "Grouped by session start";
-"Show subscriptions" = "Show subscriptions";
 "Show tokens by agent" = "Show tokens by agent";
+"Hide agent usage" = "Hide agent usage";

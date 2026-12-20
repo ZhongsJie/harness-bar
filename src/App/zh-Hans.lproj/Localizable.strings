@@ -43,5 +43,5 @@
 "No records in the last 7 days" = "近 7 天未发现用量记录";
 "Incomplete · check access or zstd" = "数据不完整 · 检查读取权限或 zstd";
 "Grouped by session start" = "按会话开始日期统计";
-"Show subscriptions" = "返回订阅总览";
 "Show tokens by agent" = "查看各 Agent 的 Token 用量";
+"Hide agent usage" = "收起 Agent 用量";

@@ -74,7 +74,7 @@ final class PanelTests: XCTestCase {
     let probe = NSHostingController(rootView: host.rootView)
     func assertMinimumHeight() {
       let minimum = probe.sizeThatFits(in: NSSize(width: 402, height: 0))
-      XCTAssertGreaterThanOrEqual(minimum.height, 260)
+      XCTAssertGreaterThanOrEqual(minimum.height, 240)
     }
     assertMinimumHeight()
     window.alphaValue = 0.01
@@ -128,37 +128,19 @@ final class PanelTests: XCTestCase {
     try click(90, initial.height - 32)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
     if language != nil || live { try save("agents", dark: true) }
-    // Reproduce the menu window in the clipping report without resizing it after clicks.
+    let expanded = host.fittingSize.height
+    try click(90, initial.height + 36)
+    XCTAssertGreaterThan(host.fittingSize.height, expanded)
+    if language != nil { try save("agent-chart", dark: false) }
+    try click(90, initial.height - 32)
+    XCTAssertEqual(host.fittingSize.height, initial.height)
     constrained = true
     window.setContentSize(NSSize(width: 402, height: 378))
     RunLoop.main.run(until: Date().addingTimeInterval(0.25))
     XCTAssertEqual(host.bounds.height, 378)
-    if language != nil { try save("menu", dark: true) }
-    try click(90, 106)
-    if language != nil { try save("agent-chart", dark: false) }
-    try click(90, 346)
-    XCTAssertEqual(host.fittingSize.height, initial.height)
-    try click(371, 32)
-    XCTAssertGreaterThan(host.fittingSize.height, initial.height)
-    if language != nil { try save("settings", dark: false) }
-    try click(371, 32)
-    XCTAssertEqual(host.fittingSize.height, initial.height)
-    window.setContentSize(initial)
-    try click(90, 94)
-    XCTAssertEqual(host.bounds.size, initial)
+    try click(90, 85)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
     if language != nil { try save("compact-details", dark: true) }
-    try click(90, initial.height - 32)
-    if language != nil { try save("compact-agents", dark: false) }
-    try click(90, initial.height - 32)
-    XCTAssertEqual(host.fittingSize.height, initial.height)
-    constrained = false
-    window.setContentSize(initial)
-    try click(90, initial.height - 32)
-    try click(90, host.fittingSize.height - 32)
-    XCTAssertEqual(host.fittingSize.height, initial.height)
-    try click(371, 32)
-    XCTAssertGreaterThan(host.fittingSize.height, initial.height)
   }
 }
 
@@ -218,8 +200,14 @@ extension PanelTests {
       backing: .buffered, defer: false)
     XCTAssertFalse(try click(.rightMouseDown, in: panel))
     for (language, title) in [("en", "Quit Harness Bar"), ("zh-Hans", "退出 Harness Bar")] {
-      let menu = StatusMenu.menu(locale: Locale(identifier: language))
-      let quit = try XCTUnwrap(menu.items.first)
+      let controller = StatusMenu()
+      controller.store = Dashboard(start: false)
+      let menu = controller.menu(locale: Locale(identifier: language))
+      let settings = try XCTUnwrap(menu.items.first?.submenu)
+      XCTAssertEqual(menu.items.first?.title, language == "en" ? "Settings" : "设置")
+      XCTAssertEqual(settings.items.suffix(5).map(\.tag), [0, 5, 15, 30, 60])
+      XCTAssertEqual(settings.items.suffix(5).filter { $0.state == .on }.count, 1)
+      let quit = try XCTUnwrap(menu.items.last)
       XCTAssertEqual(quit.title, title)
       XCTAssertTrue(quit.target === NSApp)
       XCTAssertEqual(quit.action, #selector(NSApplication.terminate(_:)))
