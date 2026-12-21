@@ -1,32 +1,59 @@
 import Foundation
 
-public struct History {
+public struct History: Sendable {
   public var days: [Date: Int] = [:]
+  public var referenceDay: Date?
   public var total: Int { days.values.reduce(0, +) }
-  public var today: Int { days[Calendar.current.startOfDay(for: Date())] ?? 0 }
-  public init() {}
+  public var today: Int { days[referenceDay ?? Calendar.current.startOfDay(for: Date())] ?? 0 }
+  public init(days: [Date: Int] = [:], referenceDay: Date? = nil) {
+    self.days = days
+    self.referenceDay = referenceDay
+  }
 }
 
 // Keep only counts in memory. Unchanged logs cost one metadata lookup per refresh.
 public actor Ledger {
-  private struct Entry {
+  private struct Entry: Sendable {
     let modified: Date
     let size: Int
+    let timeZone: String
     let counts: [Date: Int]
   }
   private var cache: [URL: Entry] = [:]
+  private var generation: UInt64 = 0
   public init() {}
   public func read(home: URL = FileManager.default.homeDirectoryForCurrentUser, now: Date = Date())
-    -> [Agent: History]
+    async -> [Agent: History]
   {
+    generation &+= 1
+    let current = generation
+    let snapshot = cache
+    async let antigravity = AntigravityScanner.shared.read(home: home, now: now)
+    let (baseResult, nextCache) = await LogScan.runBlocking {
+      Self.scanFolders(home: home, now: now, cached: snapshot)
+    }
+    if current == generation {
+      cache = nextCache
+    }
+    var result = baseResult
+    let agy = await antigravity
+    if agy.gemini.total > 0 {
+      result[.antigravity] = agy.gemini
+    }
+    return result
+  }
+
+  private static func scanFolders(
+    home: URL, now: Date, cached: [URL: Entry]
+  ) -> ([Agent: History], [URL: Entry]) {
     let calendar = Calendar.current
-    let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
+    let timeZone = TimeZone.current.identifier
+    let today = calendar.startOfDay(for: now)
+    let start = calendar.date(byAdding: .day, value: -6, to: today) ?? now
     var result = [Agent: History]()
     var next = [URL: Entry]()
     let fm = FileManager.default
-    for folder in [
-      ".codex/sessions", ".codex/archived_sessions", ".gemini/tmp", ".gemini/antigravity-cli/brain",
-    ] {
+    for folder in [".codex/sessions", ".codex/archived_sessions", ".gemini/tmp"] {
       let agent: Agent = folder.hasPrefix(".codex") ? .codex : .gemini
       let keys: Set<URLResourceKey> = [
         .contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey,
@@ -37,9 +64,7 @@ public actor Ledger {
       else { continue }
       for case let file as URL in files {
         let name = file.lastPathComponent
-        if folder.contains("brain") {
-          guard LogScan.isTranscript(file, in: files) else { continue }
-        } else if agent == .codex {
+        if agent == .codex {
           guard name.hasPrefix("rollout-"), file.pathExtension == "jsonl" else { continue }
         } else {
           guard name.hasPrefix("session-"), ["jsonl", "json"].contains(file.pathExtension),
@@ -50,23 +75,26 @@ public actor Ledger {
           meta.isSymbolicLink != true, let modified = meta.contentModificationDate,
           modified >= start, let size = meta.fileSize
         else { continue }
-        if let entry = cache[file], entry.modified == modified, entry.size == size {
+        if let entry = cached[file], entry.modified == modified, entry.size == size,
+          entry.timeZone == timeZone
+        {
           next[file] = entry
         } else if let bytes = try? Data(contentsOf: file, options: .mappedIfSafe) {
           next[file] = Entry(
-            modified: modified, size: size,
+            modified: modified, size: size, timeZone: timeZone,
             counts: autoreleasepool {
               Self.parse(bytes, codex: agent == .codex, json: file.pathExtension == "json")
             })
         }
         for (date, value) in next[file]?.counts ?? [:] where date >= start && date <= now {
-          result[agent, default: History()].days[date, default: 0] += value
+          if result[agent] == nil { result[agent] = History(referenceDay: today) }
+          result[agent]?.days[date, default: 0] += value
         }
       }
     }
-    cache = next
-    return result
+    return (result, next)
   }
+
   static func parse(_ bytes: Data, codex: Bool, json: Bool) -> [Date: Int] {
     let calendar = Calendar.current
     var counts = [Date: Int]()
@@ -100,13 +128,6 @@ public actor Ledger {
           if (messages[id]?.1 ?? 0) < amount { messages[id] = (day, amount) }
           return
         }
-      } else if (row["model"] as? String)?.lowercased().contains("gemini") == true {
-        amount = clamped(row["input_tokens"]) + clamped(row["output_tokens"])
-        if let index = row["step_index"] as? Int, amount > 0 {
-          let key = String(index)
-          if (messages[key]?.1 ?? 0) < amount { messages[key] = (day, amount) }
-          return
-        }
       }
       if amount > 0 { counts[day, default: 0] += amount }
     }
@@ -121,8 +142,9 @@ public actor Ledger {
     if json {
       consume(bytes)
     } else {
-      let marker = Data("token_count".utf8)
+      let codexMarker = Data("token_count".utf8)
       let metadata = Data("session_meta".utf8)
+      let geminiMarker = Data("tokens".utf8)
       var start = bytes.startIndex
       while start < bytes.endIndex {
         let end = LogScan.lineEnd(in: bytes, from: start)
@@ -136,7 +158,11 @@ public actor Ledger {
         {
           return [:]
         }
-        if !codex || line.range(of: marker) != nil { consume(line) }
+        if codex {
+          if line.range(of: codexMarker) != nil { consume(line) }
+        } else if line.range(of: geminiMarker) != nil {
+          consume(line)
+        }
         start = end + 1
       }
     }

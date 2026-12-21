@@ -2,6 +2,36 @@ import Foundation
 
 // Only use the current Gemini CLI session. Never exchange or write refresh credentials.
 final class GoogleSession: NSObject, URLSessionTaskDelegate {
+  private enum SessionError: Error {
+    case unauthorized
+    case badResponse
+  }
+
+  private struct CachedAccount: Sendable {
+    let token: String
+    let plan: String
+    let project: String
+  }
+
+  private actor AccountCache {
+    var entry: CachedAccount?
+    func get(token: String) -> CachedAccount? {
+      entry?.token == token ? entry : nil
+    }
+    func set(_ value: CachedAccount?) {
+      entry = value
+    }
+  }
+
+  private static let accountCache = AccountCache()
+  private static let sharedDelegate = GoogleSession()
+  private static let session: URLSession = {
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 12
+    config.timeoutIntervalForResource = 20
+    return URLSession(configuration: config, delegate: sharedDelegate, delegateQueue: nil)
+  }()
+
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -9,9 +39,18 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
   ) {
     completionHandler(nil)
   }
+
   static func parse(_ account: Object, _ quota: Object) -> Report {
+    parseQuota(plan: planName(from: account), quota: quota)
+  }
+
+  static func planName(from account: Object) -> String {
     let tier = (account["paidTier"] ?? account["currentTier"]) as? Object
-    let name = (tier?["name"] ?? tier?["id"]) as? String ?? "Gemini CLI"
+    let rawName = (tier?["name"] ?? tier?["id"]) as? String
+    return Report.normalizedTier(rawName)
+  }
+
+  static func parseQuota(plan: String, quota: Object) -> Report {
     var models = [String: Meter]()
     for bucket in quota["buckets"] as? [Object] ?? [] {
       guard let model = bucket["modelId"] as? String, model.hasPrefix("gemini-"),
@@ -27,9 +66,9 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
     let sorted = models.values.sorted {
       $0.used == $1.used ? $0.label < $1.label : $0.used > $1.used
     }
-    return Report(
-      name, sorted, sorted.isEmpty ? "Gemini CLI returned no model quotas" : "", geminiCLI: true)
+    return Report(plan, sorted, status: sorted.isEmpty ? .noQuota : .ready)
   }
+
   static func fetch() async -> Report {
     let file = FileManager.default.homeDirectoryForCurrentUser.appending(
       path: ".gemini/oauth_creds.json")
@@ -37,10 +76,7 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
       let auth = try? JSONSerialization.jsonObject(with: bytes) as? Object,
       let token = auth["access_token"] as? String, !token.isEmpty,
       (auth["expiry_date"] as? Double ?? .infinity) > Date().timeIntervalSince1970 * 1000
-    else { return Report("", [], "Run gemini to sign in again or install agy", geminiCLI: true) }
-    let session = URLSession(
-      configuration: .ephemeral, delegate: GoogleSession(), delegateQueue: nil)
-    defer { session.invalidateAndCancel() }
+    else { return Report(status: .needsLogin) }
     func post(_ action: String, _ body: Object) async throws -> Object {
       guard let url = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:" + action) else {
         throw URLError(.badURL)
@@ -51,12 +87,29 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
       let (data, response) = try await session.data(for: request)
-      guard (response as? HTTPURLResponse)?.statusCode == 200,
+      guard let http = response as? HTTPURLResponse else { throw SessionError.badResponse }
+      if http.statusCode == 401 || http.statusCode == 403 {
+        throw SessionError.unauthorized
+      }
+      guard http.statusCode == 200,
         let result = try JSONSerialization.jsonObject(with: data) as? Object
-      else { throw URLError(.badServerResponse) }
+      else { throw SessionError.badResponse }
       return result
     }
     do {
+      if let cached = await accountCache.get(token: token) {
+        do {
+          let quota = try await post("retrieveUserQuota", ["project": cached.project])
+          return parseQuota(plan: cached.plan, quota: quota)
+        } catch SessionError.unauthorized {
+          await accountCache.set(nil)
+          return Report(status: .needsLogin)
+        } catch is URLError {
+          return Report(status: .networkError)
+        } catch {
+          await accountCache.set(nil)
+        }
+      }
       let account = try await post(
         "loadCodeAssist",
         [
@@ -65,11 +118,18 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
             "pluginType": "GEMINI",
           ]
         ])
+      let plan = planName(from: account)
       guard let project = account["cloudaicompanionProject"] as? String else {
-        return parse(account, [:])
+        return parseQuota(plan: plan, quota: [:])
       }
+      await accountCache.set(CachedAccount(token: token, plan: plan, project: project))
       let quota = try await post("retrieveUserQuota", ["project": project])
-      return parse(account, quota)
-    } catch { return Report("", [], "Check your network and Gemini CLI login", geminiCLI: true) }
+      return parseQuota(plan: plan, quota: quota)
+    } catch SessionError.unauthorized {
+      await accountCache.set(nil)
+      return Report(status: .needsLogin)
+    } catch {
+      return Report(status: .networkError)
+    }
   }
 }

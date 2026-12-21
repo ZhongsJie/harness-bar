@@ -5,9 +5,12 @@ struct ProviderLogo: View {
   enum Brand: String, CaseIterable {
     case openai, claude, antigravity, gemini
 
-    static func subscription(_ agent: Agent, report: Report?) -> Brand {
-      if agent == .codex { return .openai }
-      return report?.geminiCLI == true ? .gemini : .antigravity
+    static func subscription(_ agent: Agent) -> Brand {
+      switch agent {
+      case .codex: return .openai
+      case .antigravity: return .antigravity
+      case .gemini: return .gemini
+      }
     }
   }
 
@@ -62,7 +65,6 @@ struct ProviderLogo: View {
 struct TokenIcon: View {
   static let side: CGFloat = 22
   let agent: Agent?
-  let report: Report?
   let client: Client?
   @Environment(\.colorScheme) private var scheme
 
@@ -111,7 +113,7 @@ struct TokenIcon: View {
     let side = Self.side
     Group {
       if let agent {
-        ProviderLogo(brand: .subscription(agent, report: report), size: side)
+        ProviderLogo(brand: .subscription(agent), size: side)
       } else if client == .claude || client == .agy {
         ProviderLogo(brand: client == .claude ? .claude : .antigravity, size: side)
       } else if let client, let image = Self.icons[client] {

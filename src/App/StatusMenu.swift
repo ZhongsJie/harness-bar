@@ -26,6 +26,10 @@ import SwiftUI
           ? Strings(.autoupdatingCurrent)("Harness Bar, at least 90% of quota used") : "Harness Bar"
       )
     }
+    store.onSignInComplete = { [weak self, weak button] in
+      guard let self, let button else { return }
+      self.panel.show(below: button)
+    }
   }
 
   @objc private func pressed(_ button: NSStatusBarButton) {
@@ -53,7 +57,6 @@ import SwiftUI
     return window.level == .statusBar
   }
 
-  @objc private func toggleGemini() { store.preferGeminiCLI.toggle() }
   @objc private func chooseInterval(_ sender: NSMenuItem) { store.interval = sender.tag }
 
   func menu(locale: Locale) -> NSMenu {
@@ -64,13 +67,6 @@ import SwiftUI
     let entry = menu.addItem(withTitle: strings("Settings"), action: nil, keyEquivalent: "")
     entry.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
     entry.submenu = settings
-    let gemini = settings.addItem(
-      withTitle: strings("Prefer Gemini CLI subscription"),
-      action: #selector(toggleGemini), keyEquivalent: "")
-    gemini.target = self
-    gemini.state = store.preferGeminiCLI ? .on : .off
-    gemini.isEnabled = !store.refreshing
-    settings.addItem(.separator())
     settings.addItem(.sectionHeader(title: strings("Auto-refresh")))
     for minutes in [0, 5, 15, 30, 60] {
       let title = minutes == 0 ? strings("Manual") : strings("%@ min", String(minutes))

@@ -22,14 +22,15 @@ enum Mark {
 }
 
 struct Monogram: View {
+  static let violet = Color(red: 0.56, green: 0.24, blue: 0.98)
+  static let indigo = Color(red: 0.24, green: 0.36, blue: 0.98)
+  static let sky = Color(red: 0.04, green: 0.59, blue: 0.94)
+  static let teal = Color(red: 0.00, green: 0.75, blue: 0.70)
+  static let colors: [Color] = [violet, indigo, sky, teal]
+
   var body: some View {
     LinearGradient(
-      colors: [
-        Color(red: 0.56, green: 0.24, blue: 0.98),
-        Color(red: 0.24, green: 0.36, blue: 0.98),
-        Color(red: 0.04, green: 0.59, blue: 0.94),
-        Color(red: 0.00, green: 0.75, blue: 0.70),
-      ], startPoint: UnitPoint(x: 0, y: 0.24), endPoint: UnitPoint(x: 1, y: 0.76)
+      colors: Self.colors, startPoint: UnitPoint(x: 0, y: 0.24), endPoint: UnitPoint(x: 1, y: 0.76)
     ).frame(width: 492, height: 520).mask {
       HStack(spacing: 108) {
         ForEach(0..<3) { index in

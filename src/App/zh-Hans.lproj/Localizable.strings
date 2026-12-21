@@ -21,15 +21,15 @@
 "No local token activity in the last 7 days" = "近 7 天暂无本地 Token 记录";
 "Codex CLI · Sign in with codex login." = "数据来自 Codex CLI · 使用 codex login 登录";
 "Gemini CLI · Run gemini to sign in again. The overview shows the most used model." = "额度来自 Gemini CLI · 运行 gemini 更新登录。总览显示用量最高的模型。";
-"Antigravity CLI · Sign in with agy login. Tokens include local Gemini activity from both CLIs." = "额度来自 Antigravity CLI · 使用 agy login 登录。Token 包含本机 Gemini CLI 和 Antigravity 的 Gemini 记录。";
+"Antigravity CLI · Sign in with agy login." = "额度来自 Antigravity CLI · 使用 agy login 登录";
 "Harness Bar, at least 90% of quota used" = "Harness Bar，额度已用达到九成";
 "Tokens · Last 7 days" = "近 7 天 Token";
 "Today short" = "今";
 "Gemini CLI returned no model quotas" = "Gemini CLI 未返回模型额度";
-"Run gemini to sign in again or install agy" = "请运行 gemini 更新登录或安装 agy";
+"Run gemini to sign in" = "请运行 gemini 登录";
 "Check your network and Gemini CLI login" = "检查网络和 Gemini CLI 登录";
 "No quota available. Sign in to Codex with ChatGPT." = "暂无额度，请用 ChatGPT 登录 Codex";
-"Gemini quota unavailable" = "暂无 Gemini 额度";
+"Antigravity quota unavailable" = "暂无 Antigravity 额度";
 "Updated %@" = "%@ 更新";
 "%@ min" = "%@ 分钟";
 "Resets in %@" = "%@ 后重置";
@@ -45,3 +45,7 @@
 "Grouped by session start" = "按会话开始日期统计";
 "Show tokens by agent" = "查看各 Agent 的 Token 用量";
 "Hide agent usage" = "收起 Agent 用量";
+"Avg %@" = "日均 %@";
+"Sign in" = "去登录";
+"Signing in…" = "登录中…";
+"Sign in with %@" = "运行 %@ 登录";

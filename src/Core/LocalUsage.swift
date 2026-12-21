@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 // These clients expose local usage, independently of the subscription APIs.
-public enum Client: String, CaseIterable, Identifiable {
+public enum Client: String, CaseIterable, Identifiable, Sendable {
   case agy = "Antigravity · Claude/GPT"
   case claude = "Claude Code"
   case workAI = "WorkBuddy AI"
@@ -37,14 +37,14 @@ public enum Client: String, CaseIterable, Identifiable {
   }
 }
 
-public struct LocalUsage {
+public struct LocalUsage: Sendable {
   public var histories: [Client: History] = [:]
   public var unavailable: Set<Client> = []
   public var quota: [Client: Meter] = [:]
   public init() {}
 }
 
-private struct Sample {
+private struct Sample: Sendable {
   let id: String
   let time: Date
   let count: Int
@@ -52,22 +52,61 @@ private struct Sample {
 }
 
 public actor LocalLedger {
-  private struct Entry {
+  private struct Entry: Sendable {
     let modified: Date
     let size: Int
     let samples: [Sample]
   }
+  private struct DBStamp: Equatable, Sendable {
+    let dbModified: Date
+    let dbSize: Int
+    let walModified: Date?
+    let walSize: Int?
+    let windowStart: Date
+  }
+  private struct DBEntry: Sendable {
+    let stamp: DBStamp
+    let samples: [Sample]
+  }
   private var cache: [URL: Entry] = [:]
+  private var dbCache: [URL: DBEntry] = [:]
+  private var generation: UInt64 = 0
   public init() {}
   public func read(home: URL = FileManager.default.homeDirectoryForCurrentUser, now: Date = Date())
-    -> LocalUsage
+    async -> LocalUsage
   {
+    generation &+= 1
+    let current = generation
+    let fileSnapshot = cache
+    let dbSnapshot = dbCache
+    async let antigravity = AntigravityScanner.shared.read(home: home, now: now)
+    let (baseResult, nextFiles, nextDBs) = await LogScan.runBlocking {
+      Self.scanAll(home: home, now: now, cachedFiles: fileSnapshot, cachedDBs: dbSnapshot)
+    }
+    if current == generation {
+      cache = nextFiles
+      dbCache = nextDBs
+    }
+    var result = baseResult
+    let agy = await antigravity
+    if agy.exists {
+      result.histories[.agy] = agy.other
+      if agy.incomplete { result.unavailable.insert(.agy) }
+    }
+    return result
+  }
+
+  private static func scanAll(
+    home: URL, now: Date, cachedFiles: [URL: Entry], cachedDBs: [URL: DBEntry]
+  ) -> (LocalUsage, [URL: Entry], [URL: DBEntry]) {
     let fm = FileManager.default
     let calendar = Calendar.current
-    let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
+    let today = calendar.startOfDay(for: now)
+    let start = calendar.date(byAdding: .day, value: -6, to: today) ?? now
     var result = LocalUsage()
-    var next = [URL: Entry]()
-    for client in Client.allCases {
+    var nextFiles = [URL: Entry]()
+    var nextDBs = [URL: DBEntry]()
+    for client in Client.allCases where client != .agy {
       let root = home.appending(path: client.directory)
       guard fm.fileExists(atPath: root.path) else { continue }
       var records = [String: Sample]()
@@ -81,7 +120,22 @@ public actor LocalLedger {
       if client == .open || client == .hermes {
         let db = root.appending(path: client == .open ? "opencode.db" : "state.db")
         if fm.fileExists(atPath: db.path) {
-          incomplete = !Self.database(db, client: client, start: start, put: put)
+          let beforeStamp = Self.dbStamp(for: db, windowStart: start)
+          if let beforeStamp, let hit = cachedDBs[db], hit.stamp == beforeStamp {
+            nextDBs[db] = hit
+            hit.samples.forEach(put)
+          } else {
+            var dbSamples = [Sample]()
+            let ok = Self.database(db, client: client, start: start) { dbSamples.append($0) }
+            if ok, let beforeStamp,
+              let afterStamp = Self.dbStamp(for: db, windowStart: start),
+              beforeStamp == afterStamp
+            {
+              nextDBs[db] = DBEntry(stamp: afterStamp, samples: dbSamples)
+            }
+            dbSamples.forEach(put)
+            incomplete = !ok
+          }
         } else if client == .hermes {
           incomplete = true
         }
@@ -93,7 +147,7 @@ public actor LocalLedger {
         ]
         if let files = fm.enumerator(
           at: base, includingPropertiesForKeys: Array(keys),
-          options: client == .agy ? [] : [.skipsHiddenFiles],
+          options: [.skipsHiddenFiles],
           errorHandler: { _, _ in
             incomplete = true
             return true
@@ -102,10 +156,6 @@ public actor LocalLedger {
           for case let url as URL in files {
             let ext = url.pathExtension
             switch client {
-            case .agy:
-              guard LogScan.isTranscript(url, in: files) else {
-                continue
-              }
             case .open: guard ext == "json" else { continue }
             case .atom: guard ext == "events" || ext == "jsonl" else { continue }
             case .deep:
@@ -125,8 +175,8 @@ public actor LocalLedger {
               meta.isSymbolicLink != true, let size = meta.fileSize, size > 0,
               let modified = meta.contentModificationDate, modified >= start
             else { continue }
-            if let entry = cache[url], entry.modified == modified, entry.size == size {
-              next[url] = entry
+            if let entry = cachedFiles[url], entry.modified == modified, entry.size == size {
+              nextFiles[url] = entry
             } else {
               guard
                 let data = ext == "zstd"
@@ -140,26 +190,23 @@ public actor LocalLedger {
               let relative =
                 urlPath.hasPrefix(basePath)
                 ? String(urlPath.dropFirst(basePath.count)) : url.lastPathComponent
-              next[url] = Entry(
+              nextFiles[url] = Entry(
                 modified: modified, size: size,
                 samples: autoreleasepool {
                   Self.parse(
                     data, client: client,
                     file: client == .deep
-                      ? url.deletingLastPathComponent().lastPathComponent
-                      : client == .agy
-                        ? url.deletingLastPathComponent().deletingLastPathComponent()
-                          .deletingLastPathComponent().lastPathComponent : relative)
+                      ? url.deletingLastPathComponent().lastPathComponent : relative)
                 })
             }
-            next[url]?.samples.forEach(put)
+            nextFiles[url]?.samples.forEach(put)
           }
         } else {
           incomplete = true
         }
       }
       if incomplete { result.unavailable.insert(client) }
-      var history = History()
+      var history = History(referenceDay: today)
       for sample in records.values {
         history.days[calendar.startOfDay(for: sample.time), default: 0] += sample.count
       }
@@ -171,9 +218,22 @@ public actor LocalLedger {
         result.quota[client] = quota
       }
     }
-    cache = next
-    return result
+    return (result, nextFiles, nextDBs)
   }
+
+  private static func dbStamp(for db: URL, windowStart: Date) -> DBStamp? {
+    let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+    guard let meta = try? db.resourceValues(forKeys: keys),
+      let mod = meta.contentModificationDate, let size = meta.fileSize
+    else { return nil }
+    let wal = URL(fileURLWithPath: db.path + "-wal")
+    let walMeta = try? wal.resourceValues(forKeys: keys)
+    return DBStamp(
+      dbModified: mod, dbSize: size,
+      walModified: walMeta?.contentModificationDate, walSize: walMeta?.fileSize,
+      windowStart: windowStart)
+  }
+
   private static func decompress(_ url: URL) -> Data? {
     guard
       let binary = ["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd"].first(
@@ -190,20 +250,24 @@ public actor LocalLedger {
       try process.run()
       let lock = NSLock()
       var finished = false
-      let stop = {
+      let timeout = DispatchWorkItem {
         lock.lock()
-        let shouldTerminate = !finished && process.isRunning
+        let shouldKill = !finished && process.isRunning
+        if shouldKill { finished = true }
+        lock.unlock()
+        if shouldKill {
+          Agent.terminateProcess(process)
+        }
+      }
+      DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
+      defer {
+        timeout.cancel()
+        lock.lock()
         finished = true
         lock.unlock()
-        if shouldTerminate { process.terminate() }
-      }
-      defer {
         try? pipe.fileHandleForReading.close()
-        stop()
+        Agent.terminateAndReap(process)
       }
-      let timeout = DispatchWorkItem { stop() }
-      DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
-      defer { timeout.cancel() }
       let limit = 128 * 1024 * 1024
       var data = Data()
       while let chunk = try pipe.fileHandleForReading.read(upToCount: 65536), !chunk.isEmpty {
@@ -214,9 +278,12 @@ public actor LocalLedger {
       return process.terminationStatus == 0 ? data : nil
     } catch { return nil }
   }
+
   private static func parse(_ bytes: Data, client: Client, file: String) -> [Sample] {
     var output = [Sample]()
-    let marker = Data((client == .agy ? "input_tokens" : "usage").utf8)
+    let marker = Data("usage".utf8)
+    let rawUsageMarker = Data("Usage".utf8)
+    let checkRawUsage = client == .work || client == .workAI || client == .buddy
     var start = bytes.startIndex
     while start < bytes.endIndex {
       let end =
@@ -224,7 +291,10 @@ public actor LocalLedger {
       let line = bytes[start..<end]
       let fallback = file + "#" + String(start)
       start = end + 1
-      guard client == .open || line.range(of: marker) != nil,
+      let matchesMarker =
+        client == .open || line.range(of: marker) != nil
+        || (checkRawUsage && line.range(of: rawUsageMarker) != nil)
+      guard matchesMarker,
         let row = try? JSONSerialization.jsonObject(with: line) as? Object
       else { continue }
       let msg = row["message"] as? Object ?? [:]
@@ -236,13 +306,7 @@ public actor LocalLedger {
       var quota: Meter?
       switch client {
       case .agy:
-        guard let model = row["model"] as? String,
-          model.lowercased().contains("claude") || model.lowercased().contains("gpt"),
-          let index = row["step_index"] as? Int
-        else { continue }
-        time = row["created_at"]
-        id = file + "#" + String(index)
-        amount = sum(row, ["input_tokens", "output_tokens"])
+        continue
       case .claude:
         // Third-party launchers may write records inside the native projects folder.
         if let entry = row["entrypoint"] as? String, !entry.isEmpty,
@@ -312,18 +376,22 @@ public actor LocalLedger {
     }
     return output
   }
+
   private static func timestamp(_ raw: Any?) -> Date? {
     if let epoch = raw as? Double {
       return Date(timeIntervalSince1970: epoch > 1e11 ? epoch / 1000 : epoch)
     }
     return isoDate(raw as? String)
   }
+
   private static func sum(_ usage: Object, _ keys: [String]) -> Int {
     keys.reduce(0) { $0 + min(1_000_000_000_000, max(0, usage[$1] as? Int ?? 0)) }
   }
+
   private static func openTokens(_ t: Object) -> Int {
     sum(t, ["input", "output", "reasoning"]) + sum(t["cache"] as? Object ?? [:], ["read", "write"])
   }
+
   private static func database(_ url: URL, client: Client, start: Date, put: (Sample) -> Void)
     -> Bool
   {
@@ -350,9 +418,11 @@ public actor LocalLedger {
       defer { sqlite3_finalize(stmt) }
       guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { continue }
       sqlite3_bind_double(stmt, 1, start.timeIntervalSince1970 * (hermes ? 1 : 1000))
+      var rowCount = 0
       var status = sqlite3_step(stmt)
       while status == SQLITE_ROW {
         defer { status = sqlite3_step(stmt) }
+        rowCount += 1
         guard let key = sqlite3_column_text(stmt, 0) else { continue }
         let date = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1) / (hermes ? 1 : 1000))
         var amount = 0
@@ -366,7 +436,10 @@ public actor LocalLedger {
         }
         put(Sample(id: String(cString: key), time: date, count: amount))
       }
-      if status == SQLITE_DONE { success = true }
+      if status == SQLITE_DONE {
+        success = true
+        if hermes || rowCount > 0 { break }
+      }
     }
     return success
   }

@@ -53,11 +53,12 @@ final class PanelTests: XCTestCase {
     defer { popover.close() }
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     XCTAssertTrue(popover.isShown)
-    XCTAssertEqual(popover.behavior, .transient)
+    XCTAssertTrue(popover.styleMask.contains(.borderless))
+    XCTAssertFalse(popover.isOpaque)
     let view = try XCTUnwrap(popover.contentViewController?.view)
     let window = try XCTUnwrap(view.window)
     let initial = view.bounds.size
-    XCTAssertEqual(initial.width, 402, accuracy: 1)
+    XCTAssertEqual(initial.width, Panel.width, accuracy: 1)
     XCTAssertGreaterThanOrEqual(initial.height, 230)
     func clickTokens() throws {
       let point = view.convert(
@@ -82,18 +83,7 @@ final class PanelTests: XCTestCase {
     }
     _ = NSApplication.shared
     let env = ProcessInfo.processInfo.environment
-    let defaults = UserDefaults.standard
-    let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-    if env["HARNESS_PREFER_GEMINI"] == "1" {
-      defaults.setVolatileDomain(
-        arguments.merging(["geminiCLI": true]) { _, new in new },
-        forName: UserDefaults.argumentDomain)
-    }
     let store = Dashboard(start: false)
-    if env["HARNESS_PREFER_GEMINI"] == "1" {
-      defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
-      XCTAssertTrue(store.preferGeminiCLI)
-    }
     let capture = env["HARNESS_SHOTS"] == "1"
     let live = capture && env["HARNESS_LIVE"] == "1"
     if live {
@@ -110,23 +100,39 @@ final class PanelTests: XCTestCase {
       print(
         "Combined", store.counted.map(\.today).reduce(0, +), store.counted.map(\.total).reduce(0, +)
       )
-      for agent in Agent.allCases {
+      for agent in Agent.visible {
         XCTAssertFalse(try XCTUnwrap(store.reports[agent]).meters.isEmpty)
       }
     } else {
       store.checked = Date()
       for agent in Agent.allCases {
-        let codex = agent == .codex
-        store.reports[agent] = Report(
-          codex ? "Plus" : "Antigravity",
-          [
-            try XCTUnwrap(Meter("5h", codex ? 38 : 14, Date().addingTimeInterval(6390))),
-            try XCTUnwrap(Meter("Weekly", codex ? 61 : 32, Date().addingTimeInterval(186300))),
-          ])
+        switch agent {
+        case .codex:
+          store.reports[agent] = Report(
+            "Plus",
+            [
+              try XCTUnwrap(Meter("5h", 38, Date().addingTimeInterval(6390))),
+              try XCTUnwrap(Meter("Weekly", 61, Date().addingTimeInterval(186300))),
+            ])
+        case .antigravity:
+          store.reports[agent] = Report(
+            "Pro",
+            [
+              try XCTUnwrap(Meter("5h", 14, Date().addingTimeInterval(6390))),
+              try XCTUnwrap(Meter("Weekly", 32, Date().addingTimeInterval(186300))),
+            ])
+        case .gemini:
+          store.reports[agent] = Report(
+            "Pro",
+            [
+              try XCTUnwrap(Meter("gemini-2.5-pro", 26, Date().addingTimeInterval(186300)))
+            ])
+        }
         var history = History()
+        let scale = agent == .codex ? 6712 : agent == .antigravity ? 1804 : 940
         for (index, count) in [83, 29, 100, 39, 80, 0, 24].enumerated() {
           let date = Calendar.current.date(byAdding: .day, value: index - 6, to: Date()) ?? Date()
-          history.days[Calendar.current.startOfDay(for: date)] = count * (codex ? 6712 : 1804)
+          history.days[Calendar.current.startOfDay(for: date)] = count * scale
         }
         store.history[agent] = history
       }
@@ -150,10 +156,10 @@ final class PanelTests: XCTestCase {
     window.contentView = host
     host.layoutSubtreeIfNeeded()
     let initial = host.fittingSize
-    XCTAssertEqual(initial.width, 402)
+    XCTAssertEqual(initial.width, Panel.width)
     let probe = NSHostingController(rootView: host.rootView)
     func assertMinimumHeight() {
-      let minimum = probe.sizeThatFits(in: NSSize(width: 402, height: 0))
+      let minimum = probe.sizeThatFits(in: NSSize(width: Panel.width, height: 0))
       XCTAssertGreaterThanOrEqual(minimum.height, 240)
     }
     assertMinimumHeight()
@@ -199,7 +205,7 @@ final class PanelTests: XCTestCase {
     try click(90, initial.height - 32)
     XCTAssertEqual(host.fittingSize.height, initial.height)
     constrained = true
-    window.setContentSize(NSSize(width: 402, height: 378))
+    window.setContentSize(NSSize(width: Panel.width, height: 378))
     RunLoop.main.run(until: Date().addingTimeInterval(0.25))
     XCTAssertEqual(host.bounds.height, 378)
     try click(90, 85)
@@ -215,8 +221,8 @@ extension PanelTests {
     }
     _ = NSApplication.shared
     let icons =
-      Agent.allCases.map { TokenIcon(agent: $0, report: nil, client: nil) }
-      + Client.allCases.map { TokenIcon(agent: nil, report: nil, client: $0) }
+      Agent.allCases.map { TokenIcon(agent: $0, client: nil) }
+      + Client.allCases.map { TokenIcon(agent: nil, client: $0) }
     for icon in icons {
       let renderer = ImageRenderer(content: icon)
       renderer.scale = 2
@@ -236,12 +242,9 @@ extension PanelTests {
 
   @MainActor func testMenuArtwork() throws {
     for brand in ProviderLogo.Brand.allCases { XCTAssertNotNil(ProviderLogo.artwork[brand]) }
-    XCTAssertEqual(ProviderLogo.Brand.subscription(.codex, report: nil), .openai)
-    XCTAssertEqual(ProviderLogo.Brand.subscription(.gemini, report: nil), .antigravity)
-    XCTAssertEqual(
-      ProviderLogo.Brand.subscription(.gemini, report: Report("Antigravity")), .antigravity)
-    XCTAssertEqual(
-      ProviderLogo.Brand.subscription(.gemini, report: Report(geminiCLI: true)), .gemini)
+    XCTAssertEqual(ProviderLogo.Brand.subscription(.codex), .openai)
+    XCTAssertEqual(ProviderLogo.Brand.subscription(.antigravity), .antigravity)
+    XCTAssertEqual(ProviderLogo.Brand.subscription(.gemini), .gemini)
     for icon in [Mark.regular, Mark.warning] {
       XCTAssertTrue(icon.isTemplate)
       XCTAssertEqual(icon.size, NSSize(width: 20, height: 18))
@@ -263,6 +266,10 @@ extension PanelTests {
     XCTAssertEqual(chinese("Weekly"), "每周")
     XCTAssertEqual(english("Weekly"), "Weekly")
     XCTAssertEqual(chinese("%@ not found · Expand for setup", "agy"), "未找到 agy · 展开查看登录说明")
+    XCTAssertEqual(chinese("Avg %@", "226K"), "日均 226K")
+    XCTAssertEqual(english("Avg %@", "226K"), "Avg 226K")
+    XCTAssertEqual(chinese("Sign in"), "去登录")
+    XCTAssertEqual(english("Sign in"), "Sign in")
   }
 }
 

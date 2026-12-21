@@ -21,15 +21,15 @@
 "No local token activity in the last 7 days" = "No local token activity in the last 7 days";
 "Codex CLI · Sign in with codex login." = "Codex CLI · Sign in with codex login.";
 "Gemini CLI · Run gemini to sign in again. The overview shows the most used model." = "Gemini CLI · Run gemini to sign in again. The overview shows the most used model.";
-"Antigravity CLI · Sign in with agy login. Tokens include local Gemini activity from both CLIs." = "Antigravity CLI · Sign in with agy login. Tokens include local Gemini activity from both CLIs.";
+"Antigravity CLI · Sign in with agy login." = "Antigravity CLI · Sign in with agy login.";
 "Harness Bar, at least 90% of quota used" = "Harness Bar, at least 90% of quota used";
 "Tokens · Last 7 days" = "Tokens · Last 7 days";
 "Today short" = "Today";
 "Gemini CLI returned no model quotas" = "Gemini CLI returned no model quotas";
-"Run gemini to sign in again or install agy" = "Run gemini to sign in again or install agy";
+"Run gemini to sign in" = "Run gemini to sign in";
 "Check your network and Gemini CLI login" = "Check your network and Gemini CLI login";
 "No quota available. Sign in to Codex with ChatGPT." = "No quota available. Sign in to Codex with ChatGPT.";
-"Gemini quota unavailable" = "Gemini quota unavailable";
+"Antigravity quota unavailable" = "Antigravity quota unavailable";
 "Updated %@" = "Updated %@";
 "%@ min" = "%@ min";
 "Resets in %@" = "Resets in %@";
@@ -45,3 +45,7 @@
 "Grouped by session start" = "Grouped by session start";
 "Show tokens by agent" = "Show tokens by agent";
 "Hide agent usage" = "Hide agent usage";
+"Avg %@" = "Avg %@";
+"Sign in" = "Sign in";
+"Signing in…" = "Signing in…";
+"Sign in with %@" = "Sign in with %@";

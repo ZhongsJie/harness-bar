@@ -4,9 +4,7 @@ import SwiftUI
 struct Breakdown: View {
   @ObservedObject var store: Dashboard
   @State private var focus: String?
-  @State private var listHeight: CGFloat = 88
   @Environment(\.locale) private var locale
-  @Environment(\.accessibilityReduceMotion) private var reduced
   private var strings: Strings { Strings(locale) }
   private var clients: [Client] {
     store.local.histories.keys.sorted {
@@ -20,6 +18,22 @@ struct Breakdown: View {
       store.local.histories[$0]?.total == 0 && !store.local.unavailable.contains($0)
     }.map(\.rawValue)
   }
+  private var listContent: some View {
+    VStack(spacing: 2) {
+      ForEach(Agent.visible) { agent in
+        row(agent.rawValue, store.history[agent], agent: agent)
+      }
+      ForEach(clients) { client in
+        if let history = store.local.histories[client], history.total > 0 {
+          row(client.rawValue, history, client: client)
+        }
+      }
+      if !empty.isEmpty || !store.local.unavailable.isEmpty { Divider().padding(.vertical, 4) }
+      section("No records in the last 7 days", empty)
+      section(
+        "Incomplete · check access or zstd", store.local.unavailable.map(\.rawValue).sorted())
+    }.padding(.bottom, 2)
+  }
   var body: some View {
     VStack(spacing: 8) {
       HStack {
@@ -30,27 +44,10 @@ struct Breakdown: View {
         Text(strings("7 days")).lineLimit(1).minimumScaleFactor(0.8).frame(
           width: 82, alignment: .trailing)
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
-      ScrollView {
-        VStack(spacing: 2) {
-          ForEach(Agent.allCases) { agent in
-            row(agent.rawValue, store.history[agent], agent: agent)
-          }
-          ForEach(clients) { client in
-            if let history = store.local.histories[client], history.total > 0 {
-              row(client.rawValue, history, client: client)
-            }
-          }
-          if !empty.isEmpty || !store.local.unavailable.isEmpty { Divider().padding(.vertical, 4) }
-          section("No records in the last 7 days", empty)
-          section(
-            "Incomplete · check access or zstd", store.local.unavailable.map(\.rawValue).sorted())
-        }.padding(.bottom, 2)
-          .onGeometryChange(for: CGFloat.self) {
-            ceil($0.size.height)
-          } action: { height in
-            listHeight = min(300, height)
-          }
-      }.frame(height: listHeight).scrollBounceBehavior(.basedOnSize)
+      ViewThatFits(in: .vertical) {
+        listContent
+        ScrollView { listContent }.scrollBounceBehavior(.basedOnSize)
+      }.frame(maxHeight: 300, alignment: .top)
     }.padding(.horizontal, 12)
   }
   @ViewBuilder private func section(_ key: String, _ names: [String]) -> some View {
@@ -69,10 +66,11 @@ struct Breakdown: View {
     let active = focus == title
     return VStack(spacing: 6) {
       Button {
-        withAnimation(reduced ? nil : .smooth(duration: 0.18)) { focus = active ? nil : title }
+        focus = active ? nil : title
       } label: {
         HStack {
-          TokenIcon(agent: agent, report: agent.flatMap { store.reports[$0] }, client: client)
+          TokenIcon(agent: agent, client: client)
+            .transaction { $0.animation = nil }
           Text(title).fontWeight(.medium).lineLimit(1)
           Spacer(minLength: 0)
           if let history {
@@ -90,13 +88,13 @@ struct Breakdown: View {
         HStack {
           Text(meter.label).lineLimit(1)
           Spacer()
-          Text(meter.used / 100, format: .percent)
+          Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
           Text(strings("Resets"))
-          Text(reset, format: .dateTime.month().day().hour().minute())
+          Text(reset.formatted(.dateTime.month().day().hour().minute().locale(locale)))
         }.font(.caption).foregroundStyle(.secondary)
       }
       if active, let history {
-        WeekChart(history: history, tint: .accentColor).font(.caption)
+        WeekChart(history: history).font(.caption)
         if client == .hermes {
           Text(strings("Grouped by session start")).font(.caption).foregroundStyle(.secondary)
         }

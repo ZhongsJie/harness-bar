@@ -54,8 +54,10 @@ final class LocalUsageTests: XCTestCase {
   func testClientFormatsAndExpiry() async throws {
     let step =
       #"{"type":"function_call","timestamp":1779999999000,"providerData":{"messageId":"x","rawUsage":{"quota":{"model":"m","percent":12,"reset_at":"1780000100"}}},"message":{"usage":{"input_tokens":20,"cache_read_input_tokens":10,"total_tokens":22}}}"#
+    let rawOnly =
+      #"{"type":"function_call","timestamp":1779999999000,"providerData":{"messageId":"raw-only","rawUsage":{"input_tokens":7,"output_tokens":3}}}"#
     for root in [".workbuddy", ".workbuddy-ai", ".codebuddy"] {
-      try write(root + "/projects/a/x.jsonl", step + "\n" + step)
+      try write(root + "/projects/a/x.jsonl", step + "\n" + step + "\n" + rawOnly)
     }
     try write(
       ".pi/agent/sessions/a/x.jsonl",
@@ -70,7 +72,7 @@ final class LocalUsageTests: XCTestCase {
       #"{"ts":1779999999000,"turn_id":"t","usage":{"prompt":12,"completion":3}}"#)
     let ledger = LocalLedger()
     let result = await ledger.read(home: home, now: now)
-    for key in [Client.work, .workAI, .buddy] { XCTAssertEqual(result.histories[key]?.total, 22) }
+    for key in [Client.work, .workAI, .buddy] { XCTAssertEqual(result.histories[key]?.total, 32) }
     XCTAssertEqual(result.quota[.workAI]?.used, 12)
     XCTAssertEqual(result.histories[.pi]?.total, 15)
     XCTAssertEqual(result.histories[.atom]?.total, 29)
@@ -90,7 +92,7 @@ final class LocalUsageTests: XCTestCase {
     let at = try XCTUnwrap(isoDate("2026-05-28T08:00:00Z"))
     let primary = await Ledger().read(home: home, now: at)
     let others = await LocalLedger().read(home: home, now: at)
-    XCTAssertEqual(primary[.gemini]?.total, 15)
+    XCTAssertEqual(primary[.antigravity]?.total, 15)
     XCTAssertEqual(others.histories[.agy]?.total, 14)
   }
   func testReadOnlyDatabasesAndLegacy() async throws {
@@ -109,7 +111,8 @@ final class LocalUsageTests: XCTestCase {
       ".local/share/opencode/opencode.db",
       #"""
       CREATE TABLE session_message(id,time_created,type,data);
-      INSERT INTO session_message VALUES('x',1779999999000,'assistant','{"tokens":{"input":5,"output":2,"reasoning":3,"cache":{"read":10,"write":2}}}');
+      CREATE TABLE message(id,time_created,data);
+      INSERT INTO message VALUES('x',1779999999000,'{"role":"assistant","tokens":{"input":5,"output":2,"reasoning":3,"cache":{"read":10,"write":2}}}');
       """#)
     try write(
       ".local/share/opencode/storage/message/a.json",
