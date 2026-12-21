@@ -36,6 +36,9 @@ struct HarnessBar: App {
     refresh()
     schedule()
   }
+  deinit {
+    timer?.invalidate()
+  }
   func schedule() {
     timer?.invalidate()
     guard interval > 0 else { return }

@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ "${HARNESS_SKIP_HOOKS:-0}" == "1" ]]; then
+  exit 0
+fi
+
+msg_file="${1:?commit message file required}"
+subject=""
+second_line=""
+line_no=0
+
+while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ "$line" == \#* ]] && continue
+  line_no=$((line_no + 1))
+  if [[ "$line_no" -eq 1 ]]; then
+    subject="$line"
+  elif [[ "$line_no" -eq 2 ]]; then
+    second_line="$line"
+    break
+  fi
+done < "$msg_file"
+
+# Trim leading/trailing whitespace on subject
+trimmed="$(printf '%s' "$subject" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+if [[ -z "$trimmed" ]]; then
+  echo "commit-msg: commit message subject cannot be empty." >&2
+  exit 1
+fi
+
+# Allow standard Git-generated merge/revert/fixup/squash subjects without length check.
+if [[ "$trimmed" =~ ^(Merge|Revert|fixup!|squash!) ]]; then
+  exit 0
+fi
+
+len=${#trimmed}
+if [[ "$len" -lt 4 ]]; then
+  echo "commit-msg: subject is too short ($len chars). Write a clear summary." >&2
+  exit 1
+fi
+
+if [[ "$len" -gt 100 ]]; then
+  echo "commit-msg: subject is too long ($len > 100 chars). Keep the first line concise." >&2
+  exit 1
+fi
+
+if [[ -n "$second_line" ]]; then
+  echo "commit-msg: leave a blank line between the subject and the body." >&2
+  exit 1
+fi

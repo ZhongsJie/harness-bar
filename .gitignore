@@ -18,3 +18,20 @@ data
 .build/
 .swiftpm/
 release/
+
+# Local credentials, session exports and signing material
+.env
+.env.*
+!.env.example
+*.jsonl
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+*.p12
+*.p8
+*.mobileprovision
+*.dmg
+*.dmg.sha256
+auth.json
+oauth_creds.json

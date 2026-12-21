@@ -72,6 +72,9 @@ public actor Ledger {
     var counts = [Date: Int]()
     var messages = [String: (Date, Int)]()
     var previous: Int?
+    func clamped(_ value: Any?) -> Int {
+      min(1_000_000_000_000, max(0, value as? Int ?? 0))
+    }
     func record(_ row: Object) {
       guard let time = isoDate((row["timestamp"] ?? row["created_at"]) as? String) else { return }
       let day = calendar.startOfDay(for: time)
@@ -85,22 +88,23 @@ public actor Ledger {
           if current == previous { return }
           previous = current
         }
-        amount = (info["last_token_usage"] as? Object)?["total_tokens"] as? Int ?? 0
+        amount = clamped((info["last_token_usage"] as? Object)?["total_tokens"])
       } else if let t = (row["tokens"] ?? row["tokensSummary"]) as? Object {
-        amount = (t["total"] ?? t["totalTokens"]) as? Int ?? 0
+        amount = clamped(t["total"] ?? t["totalTokens"])
         if amount == 0 {
           for key in ["input", "output", "thoughts", "tool"] {
-            amount += ((t[key] ?? t[key + "Tokens"]) as? Int ?? 0)
+            amount += clamped(t[key] ?? t[key + "Tokens"])
           }
         }
         if let id = row["id"] as? String, amount > 0 {
-          messages[id] = (day, amount)
+          if (messages[id]?.1 ?? 0) < amount { messages[id] = (day, amount) }
           return
         }
       } else if (row["model"] as? String)?.lowercased().contains("gemini") == true {
-        amount = (row["input_tokens"] as? Int ?? 0) + (row["output_tokens"] as? Int ?? 0)
+        amount = clamped(row["input_tokens"]) + clamped(row["output_tokens"])
         if let index = row["step_index"] as? Int, amount > 0 {
-          messages[String(index)] = (day, amount)
+          let key = String(index)
+          if (messages[key]?.1 ?? 0) < amount { messages[key] = (day, amount) }
           return
         }
       }

@@ -1,0 +1,38 @@
+name: Bug Report / 缺陷反馈
+description: Report a bug, UI issue, or token counting discrepancy / 反馈异常、界面问题或统计偏差
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read [PRIVACY.md](../../PRIVACY.md) and [SECURITY.md](../../SECURITY.md) before submitting.
+        **Never** attach real session logs, OAuth tokens, raw CLI credentials, or unredacted personal screenshots.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: Briefly describe the bug and what you expected to see.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Use synthetic or minimal redacted data when possible.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      description: macOS version, chip (Apple Silicon / Intel), app version or commit SHA, system language.
+      placeholder: "macOS 15.x, arm64, v1.0.0, zh-Hans"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / 隐私确认
+      options:
+        - label: I have removed any credentials, personal paths, raw conversation logs, and sensitive screenshots. / 我已确认不包含凭据、个人路径、原始对话日志或未脱敏截图。
+          required: true

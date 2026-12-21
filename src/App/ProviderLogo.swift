@@ -7,7 +7,7 @@ struct ProviderLogo: View {
 
     static func subscription(_ agent: Agent, report: Report?) -> Brand {
       if agent == .codex { return .openai }
-      return report?.geminiCLI == false ? .antigravity : .gemini
+      return report?.geminiCLI == true ? .gemini : .antigravity
     }
   }
 

@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish macOS Release
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches Info.plist version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          plist_version="$(plutil -extract CFBundleShortVersionString raw packaging/Info.plist)"
+          if [[ "$tag" != "$plist_version" ]]; then
+            echo "Tag version ($tag) does not match packaging/Info.plist ($plist_version)" >&2
+            exit 1
+          fi
+
+      - name: Run checks, tests, and package DMG
+        run: HARNESS_UI=1 make check test package
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HarnessBar-macOS-${{ github.ref_name }}
+          path: release/HarnessBar-*.dmg*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arch="$(uname -m)"
+          dmg="release/HarnessBar-${arch}.dmg"
+          sha="${dmg}.sha256"
+          notes="$(mktemp)"
+          cat > "$notes" <<EOF
+          ## Harness Bar ${GITHUB_REF_NAME}
+
+          - **Platform**: macOS 14+ (\`${arch}\`)
+          - **Signing**: Ad hoc signed (not Apple notarized). Verify checksums before opening, or build from source.
+
+          ### Verify checksum
+
+          \`\`\`sh
+          shasum -a 256 -c "HarnessBar-${arch}.dmg.sha256"
+          \`\`\`
+          EOF
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "$dmg" "$sha" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "$dmg" "$sha" \
+              --title "Harness Bar ${GITHUB_REF_NAME}" \
+              --notes-file "$notes" \
+              --generate-notes
+          fi

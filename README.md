@@ -1,63 +1,91 @@
 # Harness Bar
 
-在 macOS 菜单栏查看 Codex 和 Gemini 的订阅额度、下次重置时间与多 Agent 的本机 Token 用量。使用 SwiftUI、Foundation 和系统菜单栏组件，无第三方 Swift 包。支持 macOS 14 及以上。
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](packaging/Info.plist)
+[![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)](Package.swift)
+[![CI](https://github.com/ZhongsJie/harness-bar/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhongsJie/harness-bar/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-<img src="docs/overview.png" width="380" alt="浅色用量总览示例"> <img src="docs/details.png" width="380" alt="深色七日用量示例">
+[English](README.en.md) · 简体中文
 
-上图使用示例数据。任一额度达到 90% 时，菜单栏 H 标记的右侧会变为感叹号。开启系统的“减少动态效果”可关闭过渡动效。服务图标来自官方客户端和官网，来源与授权范围见 [NOTICE](NOTICE)。
+轻量原生 macOS 菜单栏工具：随时查看 **Codex 与 Gemini 的订阅额度与重置时间**，以及这台 Mac 上多个本地 Coding Agent 今日和最近 7 天的 Token 用量。
 
-左键点击菜单栏图标打开用量面板。右键点击图标或按住 Control 点击，可在「设置」子菜单选择订阅来源和刷新间隔，或选择「退出 Harness Bar」。
+- **零第三方 Swift 依赖**：基于 SwiftUI、AppKit 与系统 SQLite 构建，无常驻后台端口、无遥测上报。
+- **开箱即用**：支持 macOS 14 及以上版本，自动跟随系统浅色/深色外观与语言（简体中文 / 英文）。
 
-界面随 macOS 语言选择简体中文或英文。其他语言使用英文。日期、时间和数值采用系统地区格式。
+[功能截图](#功能一览) · [安装与配置](#安装与配置) · [统计口径](docs/agents.md) · [隐私说明](PRIVACY.md) · [开发与测试](docs/development.md) · [贡献指南](CONTRIBUTING.md)
 
-## 菜单栏实现
+## 功能一览
 
-与 [CodexBar](https://github.com/steipete/CodexBar/blob/main/Sources/CodexBar/StatusItem/StatusItemController.swift) 和 [MonitorControl](https://github.com/MonitorControl/MonitorControl/blob/main/MonitorControl/Support/AppDelegate.swift) 一样，使用 AppKit 的 `NSStatusItem` 和 `NSMenu`。图标设置固定的 autosaveName，方便系统记住用户调整的位置。
+| 订阅额度总览（浅色） | 窗口详情与 7 日趋势（深色） | 多 Agent 本地 Token 明细（深色） |
+| :---: | :---: | :---: |
+| <img src="docs/overview.png" width="260" alt="浅色总览：Codex 与 Gemini 的 5 小时/每周额度、重置倒计时和本机 Token 合计"> | <img src="docs/details.png" width="260" alt="深色详情：展开订阅行查看各窗口精确重置时间与 7 日柱状图"> | <img src="docs/agents.png" width="260" alt="深色多 Agent 明细：展开 Token 栏查看 Codex、Gemini、Claude Code、OpenCode、Pi 等客户端的今日和 7 日用量"> |
+| 一眼查看各窗口已用百分比、重置倒计时与本机 Token 合计；任一窗口达 90% 时菜单栏图标提示 | 点击任意订阅行展开各窗口精确重置时间、来源标识与近 7 日每日柱状图 | 点击底部 Token 栏原位展开各本地客户端的今日与 7 日用量，点击单行查看对应趋势 |
 
-左键用 [NSPopover](https://developer.apple.com/documentation/appkit/nspopover) 展示可交互的 SwiftUI 内容。通过 `NSHostingController.preferredContentSize` 跟随内容尺寸变化，定位、背景、阴影和点按外部关闭由 AppKit 处理。刷新和 Token 按钮在 macOS 26 及以上使用系统玻璃样式，旧版使用标准按钮样式。额度条使用 `ProgressView`，七日图表保留自定义绘制。
+> 以上截图均由测试合成数据生成，不含真实账号信息。
 
-## 安装
+## 先分清两类数字
 
-从 GitHub Actions 的 macOS 构建下载 HarnessBar-macOS 产物并解压，或在装有 Xcode 的 Mac 上运行 `make package`。打开与处理器架构匹配的 DMG，将 Harness Bar 拖入 Applications 后启动。镜像旁的 SHA-256 文件可用 `shasum -a 256 -c HarnessBar-arm64.dmg.sha256` 校验。
-
-当前构建使用本地临时签名，未经 Apple 公证。下载后系统可能阻止启动。推荐自行从可信源码构建。退出后将应用移入废纸篓即可卸载，CLI 的账号和本地记录会保留。
-
-## 连接账号
-
-| 服务 | 准备工作 | 自动读取 |
+| 想了解什么 | 看哪里 | 数据来自哪里 |
 | --- | --- | --- |
-| Codex | 安装 Codex CLI，运行 `codex login` 并使用 ChatGPT 登录 | 通过 app-server 查询套餐和限额窗口 |
-| Gemini · Antigravity | 安装支持 `agy usage --json` 的 Antigravity CLI 并运行 `agy login` | 获取 Gemini 模型组的 5 小时和每周额度。接口未提供套餐名时显示 Antigravity |
-| Gemini CLI | 运行 `gemini` 并用 Google 账号登录 | 当 agy 不可用或设置中优先选择 Gemini CLI 时，读取 Code Assist 套餐和各模型额度。优先使用 Gemini CLI 但未取得额度时，回退到 agy 并显示其套餐。重新运行 gemini 可恢复登录 |
+| 账号用了多少订阅额度 | Codex、Gemini 行的百分比 | 当前客户端账号返回的限额窗口，百分比越高表示用得越多 |
+| 哪个 Agent 消耗了多少 Token | 展开底部 Token 栏 | 本机日志和用量数据库，按本地时区统计今天及前六个自然日 |
 
-不同客户端可能登录不同账号，Google 两种来源的额度单独展示。通用网页订阅、API Key 账单和其他设备的 Token 不在统计范围内。请确认 CLI 位于 Homebrew、/usr/local/bin、~/.local/bin、~/.npm-global/bin 或 ~/.bun/bin 中。
+两者的时间窗口和账号范围可能不同。应用不会从 Token 总量推算剩余额度或费用。只想看本机用量时，无需为了本应用额外登录；启动和刷新仍会尝试读取已配置的订阅来源。
 
-点击菜单栏 H 图标打开总览。百分比表示已使用额度，旁边的倒计时取最近的重置时间。点击服务行查看各窗口详情和七日图表，悬停柱形查看具体数字。⌘R 立即刷新，右上角设置可选手动、5、15、30 或 60 分钟，默认 15 分钟。在设置中点击退出或按 ⌘Q。
+## 安装与配置
 
-## 全部 Agent
+### 从源码运行
 
-点击底部 Token 栏查看按客户端汇总的今日与七日统计。支持 Claude Code、WorkBuddy、Pi、AtomCode、DeepSeek Harness、OpenCode 和 Hermes 等本地记录。详见[数据源与统计口径](docs/agents.md)。
-
-## 数据与隐私
-
-- Codex 和 agy 由本机 CLI 自行处理登录和联网。Gemini CLI 路径只使用 ~/.gemini/oauth_creds.json 中有效的访问令牌，向 cloudcode-pa.googleapis.com 请求 loadCodeAssist 和 retrieveUserQuota，不刷新或改写凭据。该接口随客户端版本可能变化。
-- 统计本地时区今天及前六天。Codex 汇总 ~/.codex/sessions 与 archived_sessions 下的 last_token_usage，跳过连续重复累计值。Gemini 汇总 ~/.gemini/tmp 的聊天记录以及 ~/.gemini/antigravity-cli/brain 的 Gemini 步骤输入、输出，不额外累加缓存读取。统计跨本机账号，可能受日志清理、复制、分叉或格式变化影响。
-- 解析日志时会在本机读取包含对话的文件，只在内存缓存计数和去重所需的元数据。应用不上传对话、不开本地端口、不安装 Hook，不需要辅助功能权限。偏好保存在 macOS 用户默认设置中。
-
-## 开发
-
-使用带 swift-format 的 Xcode 及 Swift 6 工具链。运行 `make icon` 从 SwiftUI 源码生成应用图标，`make run` 开发，`make format` 格式化，`make check test package` 复现 CI。首次打包需安装 Python 3，并联网下载 dmgbuild 及其依赖到项目内的独立虚拟环境。产物写入 release/。图形登录环境下可运行 `HARNESS_UI=1 make test` 验证面板点击。加上 HARNESS_SHOTS=1 会更新 docs 中的示例截图。同时启用 HARNESS_LIVE=1 时，真实用量截图仅保存到 Git 忽略的 release/screenshots 下。真实账号测试默认关闭，已登录两个服务的开发者可运行 `HARNESS_LIVE=1 make test`，输出含用量数字，请勿公开原始日志。
-
-参见 [贡献指南](CONTRIBUTING.md) 与 [Apache-2.0 许可证](LICENSE)。
-
-## 本机性能复测
-
-在项目根目录运行以下命令。它只读取本机 Agent 日志和用量数据库，不调用订阅 API，也不打印用量或账号信息。
+在含有 `Package.swift` 的原生 Swift 版本仓库根目录运行。推荐使用 Xcode 26 或更新版本，目标系统可低至 macOS 14。
 
 ```sh
-mkdir -p .build
-swiftc -parse-as-library -O src/Core/*.swift scripts/Benchmark.swift -o .build/usage-benchmark
-/usr/bin/time -l .build/usage-benchmark
+make run
 ```
 
-首次扫描使用空的应用缓存，后两次复用进程内缓存。为便于分项计时，两类读取器按顺序运行。实际应用会并发读取，系统文件缓存、日志写入和硬件都会影响结果。该命令的峰值内存只代表测试进程。要测量常驻开销，请另在活动监视器中查看 HarnessBar 及刷新时启动的 CLI 子进程。
+图标出现在菜单栏，应用没有 Dock 图标。要制作可拖拽安装的 DMG，运行 `make package`。首次打包需要 Python 3、venv、pip 和网络，构建依赖安装在项目的 `.build/dmg-env` 中。
+
+### 从构建产物安装
+
+在 GitHub Actions 的 **macOS** 工作流中选择对应 Swift 版本的成功构建，下载并解压 `HarnessBar-macOS`。在解压目录校验与本机架构匹配的文件。自行打包时，先进入 `release/`。
+
+```sh
+shasum -a 256 -c "HarnessBar-$(uname -m).dmg.sha256"
+```
+
+看到 `OK` 后打开 DMG，将 Harness Bar 拖入「应用程序」。更新时先退出已有版本。当前产物为本地临时签名，未经 Apple 公证，macOS 可能阻止启动。请使用可信来源，或自行构建。卸载时退出应用并将其移入废纸篓，Agent 自身的登录和日志会保留。
+
+### 连接订阅
+
+只配置你实际使用的客户端。登录操作在相应的官方 CLI 中完成。
+
+| 来源 | 准备工作 | 说明 |
+| --- | --- | --- |
+| Codex | 运行 `codex login`，选择 ChatGPT 登录 | 通过 Codex app-server 读取套餐及额度 |
+| Antigravity | 运行 `agy login`，确认支持 `agy usage --json` | 默认的 Gemini 额度来源，读取 Gemini 模型组 |
+| Gemini CLI | 运行 `gemini` 并使用 Google 账号登录 | 读取 Code Assist 套餐及模型额度，登录过期时需重新登录 |
+
+右键点击图标，在「设置」中可优先选择 Gemini CLI。若首选来源没有可用额度，程序会尝试另一来源。两者可能登录不同账号，请看面板上的套餐名和详情中的来源。两个来源的百分比不会相加。
+
+## 日常操作
+
+- **左键**打开用量面板。任一订阅窗口用量达到 90% 时，菜单栏标记右侧变为感叹号。
+- **点击订阅行**查看各窗口的重置时间与七日趋势。悬停柱形查看当天数字。
+- **点击 Token 栏**在原位展开或收起客户端列表。点击有记录的客户端查看趋势。支持 Codex、Gemini CLI、Antigravity、Claude Code、WorkBuddy、CodeBuddy、Pi、AtomCode、DeepSeek Harness、OpenCode、Hermes 等，详见[完整来源表](docs/agents.md)。
+- **刷新按钮或 ⌘R**立即刷新。默认每 15 分钟刷新，也可选手动、5、30 或 60 分钟。手动模式仍在启动时读取一次。
+- **右键或 Control 单击图标**打开设置和退出菜单。点击面板外部可关闭面板。
+
+## 常见问题
+
+**终端能运行 CLI，菜单栏却找不到？** 应用不加载 Shell 别名。它按顺序搜索 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin`、`~/.npm-global/bin`、`~/.bun/bin`、`/Applications/Codex.app/Contents/Resources`、`/usr/bin` 和 `/bin`。用 `command -v codex` 或 `command -v agy` 核对路径。
+
+**有本机用量却没有套餐？** 展开订阅行查看提示，确认相应 CLI 的账号、网络和登录状态。只有 API Key 时可能没有订阅额度。不要将账号文件或命令原始输出贴到 Issue。
+
+**总量与其他工具不一致？** 跨设备使用、缓存字段、日志清理和会话复制都会影响结果。DeepSeek Harness 的压缩记录需要本机有 `zstd`。详见[统计口径与限制](docs/agents.md)。
+
+## 项目与社区
+
+基于 SwiftUI、AppKit 和系统 SQLite，无第三方 Swift 包。[开发指南](docs/development.md)包含架构、测试、性能复测和构建流程。
+
+[贡献指南](CONTRIBUTING.md) · [隐私说明](PRIVACY.md) · [安全报告](SECURITY.md) · [发布检查](docs/releasing.md) · [变更记录](CHANGELOG.md)
+
+项目代码采用 [Apache-2.0](LICENSE) 开源许可。第三方服务标识的来源和归属见 [NOTICE](NOTICE)。Harness Bar 是独立项目。

@@ -68,8 +68,8 @@ final class GoogleSession: NSObject, URLSessionTaskDelegate {
       guard let project = account["cloudaicompanionProject"] as? String else {
         return parse(account, [:])
       }
-      let quota = try? await post("retrieveUserQuota", ["project": project])
-      return parse(account, quota ?? [:])
+      let quota = try await post("retrieveUserQuota", ["project": project])
+      return parse(account, quota)
     } catch { return Report("", [], "Check your network and Gemini CLI login", geminiCLI: true) }
   }
 }

@@ -1,0 +1,80 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ "${HARNESS_SKIP_HOOKS:-0}" == "1" ]]; then
+  exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+# 1. Check whitespace errors and conflict markers in staged changes.
+git diff --cached --check
+
+staged=()
+while IFS= read -r -d '' file; do
+  staged+=("$file")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [[ ${#staged[@]} -eq 0 ]]; then
+  exit 0
+fi
+
+# 2. Guard against accidentally staging private logs, credentials, or build artifacts.
+forbidden_pattern='(^|/)(\.env(\..+)?|auth\.json|oauth_creds\.json)$|\.(jsonl|sqlite|sqlite-wal|sqlite-shm|db|db-wal|db-shm|p12|p8|mobileprovision|dmg|dmg\.sha256)$|^release/'
+for file in "${staged[@]}"; do
+  if [[ "$file" != ".env.example" && "$file" =~ $forbidden_pattern ]]; then
+    echo "pre-commit: refusing to commit sensitive or build file: $file" >&2
+    exit 1
+  fi
+done
+
+secret_regex='(-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{20,})'
+if git diff --cached -U0 -- . ':(exclude)*.png' ':(exclude)*.icns' | grep -E '^\+' | grep -Ev '^\+\+\+' | grep -Eq "$secret_regex"; then
+  echo "pre-commit: potential secret or private key detected in staged diff." >&2
+  echo "Review staged changes carefully. Never commit real credentials." >&2
+  exit 1
+fi
+
+# 3. Targeted checks by file type.
+swift_files=()
+shell_files=()
+plist_files=()
+doc_changed=0
+
+for file in "${staged[@]}"; do
+  case "$file" in
+    *.swift)
+      swift_files+=("$file")
+      ;;
+    *.sh|.githooks/*)
+      shell_files+=("$file")
+      ;;
+    packaging/Info.plist|*.strings)
+      plist_files+=("$file")
+      ;;
+    *.md)
+      doc_changed=1
+      ;;
+  esac
+done
+
+if [[ ${#swift_files[@]} -gt 0 ]] && command -v xcrun >/dev/null 2>&1; then
+  xcrun swift-format lint --strict "${swift_files[@]}"
+fi
+
+if [[ ${#shell_files[@]} -gt 0 ]]; then
+  for file in "${shell_files[@]}"; do
+    bash -n "$file"
+  done
+fi
+
+if [[ ${#plist_files[@]} -gt 0 ]] && command -v plutil >/dev/null 2>&1; then
+  for file in "${plist_files[@]}"; do
+    plutil -lint "$file" >/dev/null
+  done
+fi
+
+if [[ "$doc_changed" -eq 1 ]] && command -v python3 >/dev/null 2>&1; then
+  python3 scripts/check-docs.py
+fi

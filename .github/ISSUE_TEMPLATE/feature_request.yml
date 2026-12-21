@@ -1,0 +1,25 @@
+name: Feature or Agent Request / 功能或新增 Agent 建议
+description: Suggest an improvement or support for a new local coding agent / 提议新功能或新增本地 Agent 支持
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary / 需求描述
+      description: What problem does this solve, and how should it behave?
+    validations:
+      required: true
+  - type: textarea
+    id: agent_details
+    attributes:
+      label: Agent storage details (if requesting a new local agent) / 本地日志结构（如请求新增 Agent）
+      description: |
+        Optional. Provide the default local path, file format (JSONL / SQLite / etc.), timestamp field, token fields, and deduplication key using synthetic examples only.
+      placeholder: |
+        Path: ~/.example/sessions/*.jsonl
+        Fields: timestamp, usage.input_tokens, usage.output_tokens, message_id
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or tradeoffs / 替代方案与限制
+      description: Any known edge cases, privacy implications, or extra permissions/dependencies?

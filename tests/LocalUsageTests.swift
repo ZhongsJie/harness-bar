@@ -148,4 +148,13 @@ extension LocalUsageTests {
     }
     XCTAssertEqual(found, 2)
   }
+
+  func testSameFilenameAcrossDirectoriesDoesNotCollide() async throws {
+    let record =
+      #"{"id":"m1","type":"message","timestamp":1779999999,"message":{"role":"assistant","usage":{"totalTokens":15}}}"#
+    try write(".pi/agent/sessions/projA/session.jsonl", record)
+    try write(".pi/agent/sessions/projB/session.jsonl", record)
+    let result = await LocalLedger().read(home: home, now: now)
+    XCTAssertEqual(result.histories[.pi]?.total, 30)
+  }
 }

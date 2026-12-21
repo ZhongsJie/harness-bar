@@ -1,17 +1,50 @@
 name: macOS
+
 on:
   push:
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
+
 jobs:
+  hygiene:
+    name: Docs, Scripts & Privacy Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell scripts and git hooks
+        run: bash -n packaging/build.sh packaging/verify.sh .githooks/pre-commit .githooks/commit-msg .githooks/pre-push
+      - name: Check Markdown links
+        run: python3 scripts/check-docs.py
+      - name: Verify no sensitive or build files are tracked
+        run: |
+          forbidden='(^|/)(\.env(\..+)?|auth\.json|oauth_creds\.json)$|\.(jsonl|sqlite|sqlite-wal|sqlite-shm|db|db-wal|db-shm|p12|p8|mobileprovision|dmg|dmg\.sha256)$|^release/'
+          bad="$(git ls-files | grep -E "$forbidden" | grep -vx '\.env\.example' || true)"
+          if [[ -n "$bad" ]]; then
+            echo "Forbidden tracked files detected:" >&2
+            echo "$bad" >&2
+            exit 1
+          fi
+
   verify:
+    name: Build, Test & Package (macOS)
     runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: HARNESS_UI=1 make check test package
+      - name: Lint and compile (warnings as errors)
+        run: make check
+      - name: Run unit and UI tests
+        run: HARNESS_UI=1 make test
+      - name: Build and verify DMG
+        run: make package
       - uses: actions/upload-artifact@v4
         with:
           name: HarnessBar-macOS

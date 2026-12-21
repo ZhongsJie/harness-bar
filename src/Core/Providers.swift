@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 typealias Object = [String: Any]
@@ -112,6 +113,7 @@ public enum Agent: String, CaseIterable, Identifiable {
     let process = Process()
     let input = Pipe()
     let output = Pipe()
+    _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
     process.executableURL = URL(fileURLWithPath: file)
     process.currentDirectoryURL = URL(fileURLWithPath: home)
     process.environment = ProcessInfo.processInfo.environment.merging([
@@ -123,12 +125,21 @@ public enum Agent: String, CaseIterable, Identifiable {
     process.standardError = FileHandle.nullDevice
     do {
       try process.run()
+      let lock = NSLock()
+      var finished = false
+      let stop = {
+        lock.lock()
+        let shouldTerminate = !finished && process.isRunning
+        finished = true
+        lock.unlock()
+        if shouldTerminate { process.terminate() }
+      }
       defer {
         try? input.fileHandleForWriting.close()
         try? output.fileHandleForReading.close()
-        if process.isRunning { process.terminate() }
+        stop()
       }
-      let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+      let timeout = DispatchWorkItem { stop() }
       DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
       defer { timeout.cancel() }
       if self == .gemini {
@@ -148,13 +159,19 @@ public enum Agent: String, CaseIterable, Identifiable {
         var account: Object?
         var limits: Object?
         var buf = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        let fd = output.fileHandleForReading.fileDescriptor
         while true {
-          let chunk = output.fileHandleForReading.availableData
-          if chunk.isEmpty { break }
-          guard chunk.count <= Self.outputLimit - buf.count else {
+          let count = Darwin.read(fd, &chunk, chunk.count)
+          if count == 0 { break }
+          if count < 0 {
+            if errno == EINTR { continue }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+          }
+          guard count <= Self.outputLimit - buf.count else {
             throw CocoaError(.fileReadTooLarge)
           }
-          buf.append(chunk)
+          buf.append(chunk, count: count)
           while let end = buf.firstIndex(of: 10) {
             let line = buf[..<end]
             buf.removeSubrange(...end)

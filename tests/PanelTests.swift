@@ -126,9 +126,17 @@ final class PanelTests: XCTestCase {
         var history = History()
         for (index, count) in [83, 29, 100, 39, 80, 0, 24].enumerated() {
           let date = Calendar.current.date(byAdding: .day, value: index - 6, to: Date()) ?? Date()
-          history.days[Calendar.current.startOfDay(for: date)] = count * 6712
+          history.days[Calendar.current.startOfDay(for: date)] = count * (codex ? 6712 : 1804)
         }
         store.history[agent] = history
+      }
+      for (client, scale) in [(Client.claude, 4920), (.open, 1480), (.pi, 620)] {
+        var history = History()
+        for (index, count) in [64, 42, 78, 51, 90, 18, 35].enumerated() {
+          let date = Calendar.current.date(byAdding: .day, value: index - 6, to: Date()) ?? Date()
+          history.days[Calendar.current.startOfDay(for: date)] = count * scale
+        }
+        store.local.histories[client] = history
       }
     }
     let language = env["HARNESS_TEST_LOCALE"]
@@ -183,7 +191,7 @@ final class PanelTests: XCTestCase {
     XCTAssertEqual(host.fittingSize.height, initial.height)
     try click(90, initial.height - 32)
     XCTAssertGreaterThan(host.fittingSize.height, initial.height)
-    if language != nil || live { try save("agents", dark: true) }
+    try save("agents", dark: true)
     let expanded = host.fittingSize.height
     try click(90, initial.height + 36)
     XCTAssertGreaterThan(host.fittingSize.height, expanded)
@@ -229,6 +237,7 @@ extension PanelTests {
   @MainActor func testMenuArtwork() throws {
     for brand in ProviderLogo.Brand.allCases { XCTAssertNotNil(ProviderLogo.artwork[brand]) }
     XCTAssertEqual(ProviderLogo.Brand.subscription(.codex, report: nil), .openai)
+    XCTAssertEqual(ProviderLogo.Brand.subscription(.gemini, report: nil), .antigravity)
     XCTAssertEqual(
       ProviderLogo.Brand.subscription(.gemini, report: Report("Antigravity")), .antigravity)
     XCTAssertEqual(

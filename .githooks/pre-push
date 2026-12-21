@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ "${HARNESS_SKIP_HOOKS:-0}" == "1" ]]; then
+  exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+echo "pre-push: running make check test..."
+make check test

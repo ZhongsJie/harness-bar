@@ -1,0 +1,61 @@
+default_install_hook_types:
+  - pre-commit
+  - pre-push
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: block-sensitive-files
+        name: Block sensitive logs, credentials, and build artifacts
+        entry: >-
+          bash -c 'for f in "$@"; do
+            if [[ "$f" != ".env.example" ]]; then
+              echo "Refusing to commit sensitive or build file: $f" >&2;
+              exit 1;
+            fi;
+          done' --
+        language: system
+        files: '(^|/)(\.env(\..+)?|auth\.json|oauth_creds\.json)$|\.(jsonl|sqlite|sqlite-wal|sqlite-shm|db|db-wal|db-shm|p12|p8|mobileprovision|dmg|dmg\.sha256)$|^release/'
+
+      - id: swift-format-lint
+        name: Swift format lint (strict)
+        entry: xcrun swift-format lint --strict
+        language: system
+        files: '\.swift$'
+
+      - id: shell-syntax
+        name: Shell and hook syntax check
+        entry: bash -n
+        language: system
+        files: '(\.sh$|^\.githooks/)'
+
+      - id: plist-strings-lint
+        name: Info.plist and Localizable.strings lint
+        entry: plutil -lint
+        language: system
+        files: '(^packaging/Info\.plist$|\.strings$)'
+
+      - id: check-docs-links
+        name: Check local Markdown links
+        entry: python3 scripts/check-docs.py
+        language: system
+        files: '\.md$'
+        pass_filenames: false
+
+      - id: swift-check-test
+        name: Swift check and test (pre-push)
+        entry: make check test
+        language: system
+        stages: [pre-push]
+        pass_filenames: false

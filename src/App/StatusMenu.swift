@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import SwiftUI
 
 @MainActor final class StatusMenu: NSObject, NSApplicationDelegate {
@@ -8,6 +9,7 @@ import SwiftUI
   private lazy var panel = UsagePopover(store: store)
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    signal(SIGPIPE, SIG_IGN)
     NSApp.setActivationPolicy(.accessory)
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.autosaveName = "HarnessBar"

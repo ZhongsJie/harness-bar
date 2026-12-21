@@ -135,6 +135,11 @@ public actor LocalLedger {
                 incomplete = true
                 continue
               }
+              let basePath = base.standardizedFileURL.path + "/"
+              let urlPath = url.standardizedFileURL.path
+              let relative =
+                urlPath.hasPrefix(basePath)
+                ? String(urlPath.dropFirst(basePath.count)) : url.lastPathComponent
               next[url] = Entry(
                 modified: modified, size: size,
                 samples: autoreleasepool {
@@ -144,7 +149,7 @@ public actor LocalLedger {
                       ? url.deletingLastPathComponent().lastPathComponent
                       : client == .agy
                         ? url.deletingLastPathComponent().deletingLastPathComponent()
-                          .deletingLastPathComponent().lastPathComponent : url.lastPathComponent)
+                          .deletingLastPathComponent().lastPathComponent : relative)
                 })
             }
             next[url]?.samples.forEach(put)
@@ -183,10 +188,26 @@ public actor LocalLedger {
     process.standardOutput = pipe
     do {
       try process.run()
-      defer { if process.isRunning { process.terminate() } }
+      let lock = NSLock()
+      var finished = false
+      let stop = {
+        lock.lock()
+        let shouldTerminate = !finished && process.isRunning
+        finished = true
+        lock.unlock()
+        if shouldTerminate { process.terminate() }
+      }
+      defer {
+        try? pipe.fileHandleForReading.close()
+        stop()
+      }
+      let timeout = DispatchWorkItem { stop() }
+      DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
+      defer { timeout.cancel() }
+      let limit = 128 * 1024 * 1024
       var data = Data()
       while let chunk = try pipe.fileHandleForReading.read(upToCount: 65536), !chunk.isEmpty {
-        guard data.count + chunk.count <= 128 * 1024 * 1024 else { return nil }
+        guard chunk.count <= limit - data.count else { return nil }
         data.append(chunk)
       }
       process.waitUntilExit()

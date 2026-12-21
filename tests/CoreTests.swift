@@ -68,8 +68,13 @@ extension CoreTests {
     let data = Data((event + "\n" + event + "\n{").utf8)
     XCTAssertEqual(Ledger.parse(data, codex: true, json: false).values.first, 123)
     let log =
-      #"{"messages":[{"id":"a","timestamp":"2026-06-01T12:00:00Z","tokens":{"total":123}},{"id":"a","timestamp":"2026-06-01T12:00:00Z","tokens":{"total":456}}]}"#
+      #"{"messages":[{"id":"a","timestamp":"2026-06-01T12:00:00Z","tokens":{"total":456}},{"id":"a","timestamp":"2026-06-01T12:00:00Z","tokens":{"total":123}}]}"#
     XCTAssertEqual(Ledger.parse(Data(log.utf8), codex: false, json: true).values.first, 456)
+    let agy = """
+      {"step_index":1,"model":"gemini-pro","created_at":"2026-06-01T12:00:00Z","input_tokens":80,"output_tokens":20}
+      {"step_index":1,"model":"gemini-pro","created_at":"2026-06-01T12:00:00Z","input_tokens":10,"output_tokens":-5}
+      """
+    XCTAssertEqual(Ledger.parse(Data(agy.utf8), codex: false, json: false).values.first, 100)
   }
   func testLocalFiles() async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -109,5 +114,12 @@ extension CoreTests {
     XCTAssertEqual(try Agent.boundedOutput(input, limit: data.count), data)
     try input.seek(toOffset: 0)
     XCTAssertThrowsError(try Agent.boundedOutput(input, limit: data.count - 1))
+  }
+
+  func testBrokenPipeDoesNotCrash() throws {
+    let pipe = Pipe()
+    _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+    try pipe.fileHandleForReading.close()
+    XCTAssertThrowsError(try pipe.fileHandleForWriting.write(contentsOf: Data("ping\n".utf8)))
   }
 }
