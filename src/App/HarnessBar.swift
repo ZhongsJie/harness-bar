@@ -349,14 +349,19 @@ struct UsageRow: View {
   private var meterDetails: some View {
     VStack(spacing: 9) {
       ForEach(report?.meters ?? []) { meter in
-        HStack {
-          Text(meter.label == "Weekly" ? strings("Weekly") : meter.label).lineLimit(1)
+        HStack(spacing: 8) {
+          Text(meter.label == "Weekly" ? strings("Weekly") : meter.label)
+            .lineLimit(1)
+            .frame(minWidth: 46, alignment: .leading)
           Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
+            .monospacedDigit()
+            .frame(width: 34, alignment: .trailing)
           Text(strings("Resets"))
           Spacer()
           Text(
             meter.reset?.formatted(
-              .dateTime.month().day().hour().minute().locale(locale)) ?? strings("Unavailable"))
+              .dateTime.month().day().hour().minute().locale(locale)) ?? strings("Unavailable")
+          ).monospacedDigit()
         }
       }
     }
@@ -425,14 +430,14 @@ struct UsageRow: View {
     } else {
       HStack(spacing: 12) {
         HStack(spacing: 5) {
-          Text("5h").foregroundStyle(.tertiary)
+          Text("5h").foregroundStyle(.tertiary).frame(minWidth: 20, alignment: .leading)
           ShimmerBar(width: 50, height: 5)
-          ShimmerBar(width: 22, height: 10)
+          ShimmerBar(width: 22, height: 10).frame(width: 34, alignment: .leading)
         }
         HStack(spacing: 5) {
           Text(strings("Weekly")).foregroundStyle(.tertiary)
           ShimmerBar(width: 50, height: 5)
-          ShimmerBar(width: 22, height: 10)
+          ShimmerBar(width: 22, height: 10).frame(width: 34, alignment: .leading)
         }
       }.font(.callout)
     }
@@ -454,9 +459,12 @@ struct UsageRow: View {
           HStack(spacing: 5) {
             Text(meter.label == "Weekly" ? strings("Weekly") : meter.label).lineLimit(1)
               .foregroundStyle(.secondary)
+              .frame(minWidth: 20, alignment: .leading)
             QuotaBar(value: meter.used)
             Text(meter.used / 100, format: .percent.precision(.fractionLength(0)))
-              .monospacedDigit().contentTransition(
+              .monospacedDigit()
+              .frame(width: 34, alignment: .leading)
+              .contentTransition(
                 reduced ? .identity : .numericText(value: meter.used)
               )
               .animation(reduced ? nil : .smooth(duration: 0.32), value: meter.used)
