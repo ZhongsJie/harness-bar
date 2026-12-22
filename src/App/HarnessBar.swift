@@ -222,7 +222,9 @@ struct Panel: View {
       ViewThatFits(in: .vertical) {
         subscriptions
         ScrollView { subscriptions }
-      }.frame(minHeight: 138, maxHeight: 460, alignment: .top)
+      }
+      .frame(minHeight: 138, maxHeight: 460, alignment: .top)
+      .fixedSize(horizontal: false, vertical: breakdown)
       Button {
         breakdown.toggle()
         selected = nil

@@ -151,7 +151,8 @@ final class PanelTests: XCTestCase {
         \.locale, language.map { Locale(identifier: $0) } ?? .current
       ).background(.regularMaterial))
     let window = NSWindow(
-      contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
+      contentRect: NSRect(origin: NSPoint(x: 100, y: 400), size: host.fittingSize),
+      styleMask: .borderless,
       backing: .buffered, defer: false)
     window.contentView = host
     host.layoutSubtreeIfNeeded()
@@ -171,7 +172,11 @@ final class PanelTests: XCTestCase {
     func click(_ x: CGFloat, _ y: CGFloat) throws {
       try sendClick(x, y, to: window)
       host.layoutSubtreeIfNeeded()
-      if !constrained { window.setContentSize(host.fittingSize) }
+      if !constrained {
+        window.setContentSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      }
     }
     func save(_ name: String, dark: Bool) throws {
       guard capture else { return }
