@@ -15,4 +15,4 @@
 ## Privacy & Docs / 隐私与文档检查
 
 - [ ] No real session logs, databases, OAuth tokens, personal paths, or unredacted screenshots are included.
-- [ ] Relevant docs (`README.md`, `README.en.md`, `docs/agents.md`, `PRIVACY.md`, `CHANGELOG.md`) updated if behavior or data sources changed.
+- [ ] Relevant docs (`README.md`, `README.zh-CN.md`, `docs/agents.md`, `PRIVACY.md`, `CHANGELOG.md`) updated if behavior or data sources changed.

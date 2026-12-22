@@ -8,7 +8,7 @@
 
 - [ ] 更新 [packaging/Info.plist](../packaging/Info.plist) 中的 `CFBundleShortVersionString` 与 `CFBundleVersion`。
 - [ ] 更新 [CHANGELOG.md](../CHANGELOG.md)，将 `Unreleased` 下的改动整理到对应版本号与日期。
-- [ ] 核对 [README.md](../README.md)、[README.en.md](../README.en.md)、[docs/agents.md](agents.md)、[PRIVACY.md](../PRIVACY.md) 中的功能说明、支持列表与命令一致。
+- [ ] 核对 [README.md](../README.md)、[README.zh-CN.md](../README.zh-CN.md)、[docs/agents.md](agents.md)、[PRIVACY.md](../PRIVACY.md) 中的功能说明、支持列表与命令一致。
 - [ ] 如界面有变化，使用合成数据重新生成公开截图（禁止使用真实账号数据）：
   ```sh
   env -u HARNESS_TEST_LOCALE HARNESS_LIVE=0 HARNESS_UI=1 HARNESS_SHOTS=1 swift test --filter PanelTests.testPanel
