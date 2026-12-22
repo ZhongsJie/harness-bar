@@ -9,10 +9,7 @@
 - [ ] 更新 [packaging/Info.plist](../packaging/Info.plist) 中的 `CFBundleShortVersionString` 与 `CFBundleVersion`。
 - [ ] 更新 [CHANGELOG.md](../CHANGELOG.md)，将 `Unreleased` 下的改动整理到对应版本号与日期。
 - [ ] 核对 [README.md](../README.md)、[README.zh-CN.md](../README.zh-CN.md)、[docs/agents.md](agents.md)、[PRIVACY.md](../PRIVACY.md) 中的功能说明、支持列表与命令一致。
-- [ ] 如界面有变化，使用合成数据重新生成公开截图（禁止使用真实账号数据）：
-  ```sh
-  env -u HARNESS_TEST_LOCALE HARNESS_LIVE=0 HARNESS_UI=1 HARNESS_SHOTS=1 swift test --filter PanelTests.testPanel
-  ```
+- [ ] 如界面有变化，按[开发文档](development.md)使用合成数据重新生成中英文 README 截图，禁止使用真实账号数据。
 - [ ] 确认 `git status` 中不含真实日志、凭据、OAuth 文件或 `release/` 下的临时产物。
 
 ## 2. 自动化检查与打包

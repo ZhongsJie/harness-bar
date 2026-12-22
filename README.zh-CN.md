@@ -22,10 +22,10 @@
 
 ## 界面预览
 
-| 订阅额度总览（浅色） | 窗口详情与 7 日趋势（深色） | 多 Agent 本地 Token 明细（深色） |
+| 订阅用量总览（浅色） | Codex 用量详情（深色） | 各客户端本机 Token 用量（深色） |
 | :---: | :---: | :---: |
-| <img src="docs/overview.png" width="265" alt="浅色总览：Codex 与 Antigravity 的 5 小时/每周额度、重置倒计时和本机 Token 合计"> | <img src="docs/details.png" width="265" alt="深色详情：展开订阅行查看各窗口精确重置时间与 7 日柱状图"> | <img src="docs/agents.png" width="265" alt="深色多 Agent 明细：展开 Token 栏查看 Codex、Antigravity、Claude Code、OpenCode、Pi 等客户端的今日和 7 日用量"> |
-| 一眼查看各限额窗口已用比例、重置倒计时与本机 Token 合计；任一窗口达 **90%** 时菜单栏图标自动告警 | 点击订阅行原位展开各窗口精确重置时间、数据来源与带日均参考线的 7 日柱状图 | 点击底部 **Token** 栏原位展开各本地客户端的今日 / 7 日用量，点击单行查看对应趋势 |
+| <img src="docs/zh-CN/overview.png" width="265" alt="浅色总览：Codex 与 Antigravity 的 5 小时/每周额度、重置倒计时和本机 Token 合计"> | <img src="docs/zh-CN/details.png" width="265" alt="深色详情：展开订阅行查看各窗口精确重置时间与 7 日柱状图"> | <img src="docs/zh-CN/agents.png" width="265" alt="深色多 Agent 明细：展开 Token 栏查看 Codex、Antigravity、Claude Code、OpenCode、Pi 等客户端的今日和 7 日用量"> |
+| 查看 5 小时和每周额度的已用比例、下次重置倒计时，以及今日和近 7 天的本机 Token 合计。 | 点击 Codex 查看两个窗口的重置时间和每日 Token 用量。虚线标出近 7 天的日均用量。 | 展开 **Token** 对比各客户端今日和近 7 天的用量。点击任一行查看该客户端的每日趋势。 |
 
 > 截图使用测试合成数据生成，不含任何真实账号或隐私信息。
 

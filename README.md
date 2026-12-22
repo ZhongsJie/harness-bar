@@ -22,10 +22,10 @@ English · [简体中文](README.zh-CN.md)
 
 ## Screenshots
 
-| Quota Overview (Light) | Reset Times & 7-Day Trend (Dark) | Multi-Agent Token Breakdown (Dark) |
+| Quota overview (light) | Codex usage (dark) | Local tokens by client (dark) |
 | :---: | :---: | :---: |
 | <img src="docs/overview.png" width="265" alt="Light overview showing Codex and Antigravity 5h/Weekly quotas, reset countdowns, and combined local token totals"> | <img src="docs/details.png" width="265" alt="Dark details showing exact reset timestamps and a 7-day token bar chart for Codex"> | <img src="docs/agents.png" width="265" alt="Dark breakdown showing per-agent local token counts for Codex, Antigravity, Claude Code, OpenCode, and Pi"> |
-| Track used percentages, reset countdowns, and combined local tokens at a glance; menu bar icon alerts at **≥ 90%** | Click any subscription row to inspect exact reset timestamps, active source, and a 7-day chart with daily average line | Expand **Tokens** in place for per-agent today & 7-day totals; click any row to inspect its daily trend |
+| Check 5-hour and weekly usage, the next reset, and local token totals for today and the last 7 days. | Click Codex to see both reset times and daily token usage. The dashed line marks the 7-day average. | Expand **Tokens** to compare clients. Click a row to see that client’s daily usage. |
 
 > All screenshots are generated from synthetic test data and contain no real account information.
 

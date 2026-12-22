@@ -38,10 +38,15 @@ make run
 
 ## 截图与真实账号测试
 
-在图形登录会话生成公开示例。该命令显式关闭真实账号读取并清除语言覆盖，更新 `docs/overview.png`、`docs/details.png` 和 `docs/agents.png`。截图使用测试宿主的背景，实际系统弹窗外观随 macOS 变化。
+在图形登录会话中用合成数据生成中英文 README 截图。英文图放在 `docs/`，中文图放在 `docs/zh-CN/`。截图使用测试宿主的背景，实际系统弹窗外观随 macOS 变化。
 
 ```sh
-env -u HARNESS_TEST_LOCALE HARNESS_LIVE=0 HARNESS_UI=1 HARNESS_SHOTS=1 swift test --filter PanelTests.testPanel
+for locale in en-CN zh-Hans-CN; do
+  HARNESS_TEST_LOCALE="$locale" HARNESS_LIVE=0 HARNESS_UI=1 HARNESS_SHOTS=1 swift test --filter PanelTests.testPanel || break
+  dest=docs
+  if [ "$locale" = zh-Hans-CN ]; then dest=docs/zh-CN; fi
+  cp release/screenshots/"$locale"/{overview,details,agents}.png "$dest/"
+done
 ```
 
 - 设置 `HARNESS_TEST_LOCALE=zh-Hans-CN` 或 `en-CN` 且开启截图时，产物写入 `release/screenshots/<语言>/`。可用 `HARNESS_PREFER_GEMINI=1` 临时设置测试来源。
